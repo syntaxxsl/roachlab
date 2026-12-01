@@ -49,21 +49,35 @@ from backend.services.event_bus import bus  # noqa: E402
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await init_db()
-    async with SessionLocal() as db:
-        await guard_service.ensure_defaults(db)
-    if settings.purge_seed_on_start:
+    try:
+        print("LIFESPAN: starting", flush=True)
+        await init_db()
+        print("LIFESPAN: db init OK", flush=True)
         async with SessionLocal() as db:
-            await seed_service.purge_simulation_data(db)
-    if settings.seed_on_start:
-        async with SessionLocal() as db:
-            result = await seed_service.seed_all(db, force=False)
-            if "skipped" not in result:
-                await bus.publish("seed.completed", {"mode": "startup", "result": result})
-    scheduler_service.start_scheduler()
-    await bus.publish("server.ready", {"port": settings.port})
-    yield
-    scheduler_service.shutdown_scheduler()
+            await guard_service.ensure_defaults(db)
+        print("LIFESPAN: guard OK", flush=True)
+        if settings.purge_seed_on_start:
+            async with SessionLocal() as db:
+                await seed_service.purge_simulation_data(db)
+        if settings.seed_on_start:
+            async with SessionLocal() as db:
+                result = await seed_service.seed_all(db, force=False)
+                if "skipped" not in result:
+                    await bus.publish("seed.completed", {"mode": "startup", "result": result})
+        print("LIFESPAN: seed OK", flush=True)
+        scheduler_service.start_scheduler()
+        print("LIFESPAN: scheduler OK", flush=True)
+        await bus.publish("server.ready", {"port": settings.port})
+        print("LIFESPAN: ready", flush=True)
+        yield
+    except Exception as e:
+        print(f"LIFESPAN ERROR: {type(e).__name__}: {e}", flush=True)
+        raise
+    finally:
+        try:
+            scheduler_service.shutdown_scheduler()
+        except Exception:
+            pass
 
 
 app = FastAPI(
@@ -222,8 +236,12 @@ async def spa_fallback(full_path: str, request: Request):
 if __name__ == "__main__":
     import uvicorn
 
-    print(f"🪳  RoachLab v3 başlıyor → http://{settings.host}:{settings.port}")
+    print(f"🪳  RoachLab v3 başlıyor → http://{settings.host}:{settings.port}", flush=True)
     # Tek süreç: SQLite WAL + APScheduler + SSE tek worker'a bağlıdır.
     # Render WEB_CONCURRENCY=2 verdiğinde uvicorn çoklu worker isteyip
     # (uygulama nesne olarak verildiği için) süreci sonlandırıyordu.
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level="info", workers=1)
+    try:
+        uvicorn.run(app, host=settings.host, port=settings.port, log_level="info", workers=1)
+    except Exception as e:
+        print(f"UVICORN ERROR: {type(e).__name__}: {e}", flush=True)
+        raise
