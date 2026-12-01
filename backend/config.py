@@ -30,7 +30,8 @@ class Settings:
     host: str = os.getenv("HOST", "0.0.0.0")
 
     database_url: str = os.getenv("DATABASE_URL", "").strip()
-    _sqlite_path: str = os.getenv("SQLITE_PATH", "").strip()
+    # SQLITE_PATH birincil; DB_PATH kısayolu da kabul edilir (Render diskinde).
+    _sqlite_path: str = os.getenv("SQLITE_PATH", "").strip() or os.getenv("DB_PATH", "").strip()
     db_path: Path = (
         Path(_sqlite_path).expanduser() if _sqlite_path else ROOT_DIR / "data" / "roachlab.db"
     )
