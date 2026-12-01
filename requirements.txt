@@ -11,3 +11,4 @@ python-dotenv==1.0.1
 httpx==0.28.1
 edge-tts==7.4.2
 imageio-ffmpeg==0.4.9
+python-multipart==0.0.9
