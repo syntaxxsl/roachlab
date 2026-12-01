@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import os
 
-from ..config import ROOT_DIR, settings
+from ..config import settings
 
 
-MEDIA_ROOT = ROOT_DIR / "data" / "media"
+MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", "") or str(settings.db_path.parent / "media"))
 VOICE_DIR = MEDIA_ROOT / "voice"
 
 

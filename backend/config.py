@@ -87,13 +87,16 @@ class Settings:
     telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     telegram_chat_id: str = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
-    admin_password: str = os.getenv("ADMIN_PASSWORD", "").strip() or "roachlab2026"
+    admin_password: str = os.getenv("ADMIN_PASSWORD", "").strip()
     jwt_secret: str = _resolve_jwt_secret()
     token_ttl_hours: int = int(os.getenv("JWT_TTL_HOURS", "") or 12)
 
     cors_origins: list[str] = [
         o.strip()
-        for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+        for o in os.getenv(
+            "CORS_ORIGINS",
+            "https://roachlab-v2.onrender.com,http://localhost:5173,http://127.0.0.1:5173",
+        ).split(",")
         if o.strip()
     ]
 
@@ -114,6 +117,16 @@ class Settings:
     def is_sqlite(self) -> bool:
         return self.resolved_database_url.startswith("sqlite")
 
+    def require_production_secrets(self) -> list[str]:
+        """Canlı ortamda zorunlu olan ancak boş bırakılmış env anahtarlarını döndürür."""
+        missing: list[str] = []
+        if self.app_env == "production":
+            if not self.admin_password:
+                missing.append("ADMIN_PASSWORD")
+            if not self.openai_api_key:
+                missing.append("OPENAI_API_KEY")
+        return missing
+
 
 @lru_cache
 def get_settings() -> Settings:
@@ -121,3 +134,11 @@ def get_settings() -> Settings:
 
 
 settings = get_settings()
+
+if settings.app_env == "production":
+    _missing = settings.require_production_secrets()
+    if _missing:
+        raise RuntimeError(
+            f"Eksik zorunlu ortam değişkenleri (production): {', '.join(_missing)}. "
+            "Render panelinde tanımlayıp yeniden dağıtın."
+        )

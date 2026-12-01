@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
-  Archive, AudioLines, BarChart3, Clapperboard, DollarSign, FileText, Film, Gauge, Layers,
-  Mic, Music, Scissors, ShieldCheck, Sparkles, Timer, Wand2, Zap,
+  Archive, AudioLines, BarChart3, Clapperboard, Copy, DollarSign, FileText, Film, Gauge, Layers,
+  Mic, Music, Scissors, ShieldCheck, Sparkles, Timer, Upload, Wand2, Zap,
 } from 'lucide-react'
 import { useChannel } from '../components/ChannelContext'
 import { useApi, useApiMutation } from '../lib/api'
@@ -19,6 +19,8 @@ const TABS = [
   { value: 'voice', label: 'Voice-to-Script', icon: Mic },
   { value: 'kinetic', label: 'Kinetik Altyazı', icon: FileText },
   { value: 'swipe', label: 'Swipe-Away Test', icon: Gauge },
+  { value: 'clips', label: 'Klip Yükleme', icon: Upload },
+  { value: 'prompts', label: 'AI Promptlar', icon: Film },
 ]
 
 export default function Production() {
@@ -50,6 +52,8 @@ export default function Production() {
       {tab === 'voice' && <VoiceToScriptTab mutation={mutation} />}
       {tab === 'kinetic' && <KineticTab mutation={mutation} />}
       {tab === 'swipe' && <SwipeTab mutation={mutation} />}
+      {tab === 'clips' && <ClipUploadTab mutation={mutation} />}
+      {tab === 'prompts' && <PromptsTab mutation={mutation} />}
     </div>
   )
 }
@@ -377,6 +381,160 @@ function SwipeTab({ mutation }) {
                   <Badge tone={r.drop_second >= 7 ? 'lime' : r.drop_second >= 4 ? 'amber' : 'red'}>{r.drop_second}s</Badge>
                 </div>
                 <p className="mt-1 text-[10px] text-zinc-500">{r.reason} · tamamlanma %{r.completion_pct}</p>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
+    </div>
+  )
+}
+
+/* ---------------- Clip Upload ---------------- */
+function ClipUploadTab({ mutation }) {
+  const [file, setFile] = useState(null)
+  const [uploading, setUploading] = useState(false)
+  const [result, setResult] = useState(null)
+  const [clips, setClips] = useState([])
+
+  const handleChange = (e) => {
+    setFile(e.target.files[0])
+    setResult(null)
+  }
+
+  const handleUpload = async (e) => {
+    e.preventDefault()
+    if (!file) return
+    setUploading(true)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const res = await fetch('/api/videos/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('roachlab.token') || ''}` },
+        body: formData,
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.detail || 'Yükleme başarısız')
+      setResult(data)
+      setClips((prev) => [data, ...prev])
+      setFile(null)
+    } catch (err) {
+      alert(err.message)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const copyUrl = (url) => {
+    navigator.clipboard.writeText(url)
+    alert('Klip URL panoya kopyalandı: ' + url)
+  }
+
+  return (
+    <div className="space-y-4">
+      <SectionHeader title="Video Klip Yükleme" subtitle="Dışarıdan ürettiğiniz 9:16 .mp4/.mov klipleri FFmpeg montajına hazırlayın" icon={Upload} />
+      <Panel className="p-4 space-y-3">
+        <form onSubmit={handleUpload} className="space-y-3">
+          <Field label="Video dosyası (.mp4/.mov/.m4v/.webm)">
+            <input type="file" className="input text-xs" accept=".mp4,.mov,.m4v,.webm" onChange={handleChange} />
+          </Field>
+          <Button type="submit" icon={Upload} loading={uploading} disabled={!file || uploading}>Klipi Yükle</Button>
+        </form>
+      </Panel>
+      {result && (
+        <Panel className="p-4 space-y-2 border-l-2 border-acid bg-acid/[0.05]">
+          <p className="label-xs mb-1">Yüklenen klip</p>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-zinc-300">Dosya</span><span className="mono text-zinc-100">{result.filename}</span>
+            </div>
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-zinc-300">Boyut</span><span className="mono text-zinc-100">{result.size_bytes} bayt</span>
+            </div>
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-zinc-300">URL</span>
+              <div className="flex items-center gap-1">
+                <span className="mono text-xs text-acid truncate max-w-xs">{result.url}</span>
+                <Button size="xs" icon={Copy} onClick={() => copyUrl(result.url)}>Kopyala</Button>
+              </div>
+            </div>
+          </div>
+        </Panel>
+      )}
+      <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+        <p className="label-xs mb-2">Yüklü klipler (son 10)</p>
+        {clips.length === 0 ? (
+          <p className="text-[10px] text-zinc-500">Henüz klip yüklenmedi.</p>
+        ) : (
+          <div className="space-y-1">
+            {clips.slice(0, 10).map((c, i) => (
+              <div key={i} className="flex items-center justify-between rounded-lg border border-white/[0.05] bg-white/[0.02] px-2 py-1.5 text-[10px]">
+                <span className="mono text-zinc-300 truncate max-w-xs">{c.filename}</span>
+                <span className="text-zinc-500">{c.size_bytes} bayt</span>
+                <Button size="xs" icon={Copy} onClick={() => copyUrl(c.url)}>URL</Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ---------------- AI Prompts ---------------- */
+function PromptsTab({ mutation }) {
+  const [videoId, setVideoId] = useState('')
+  const [prompts, setPrompts] = useState([])
+  const [loading, setLoading] = useState(false)
+
+  const fetchPrompts = async () => {
+    if (!videoId) return
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/videos/${videoId}/prompts`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('roachlab.token') || ''}` },
+      })
+      if (!res.ok) throw new Error('Promptlar alınamadı')
+      const data = await res.json()
+      setPrompts(data.prompts || [])
+    } catch (err) {
+      alert(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const copyPrompt = (text) => {
+    navigator.clipboard.writeText(text)
+    alert('Prompt panoya kopyalandı')
+  }
+
+  return (
+    <div className="space-y-4">
+      <SectionHeader title="AI Video Promptları" subtitle="Kling / Hailuo / PixVerse uyumlu 9:16 sahneler; tek tıkla kopyalayın" icon={Film} />
+      <Panel className="p-4 space-y-3">
+        <Field label="Video ID">
+          <input className="input text-xs" type="number" value={videoId} onChange={(e) => setVideoId(e.target.value)} placeholder="Örn. 42" />
+        </Field>
+        <div className="flex gap-2">
+          <Button icon={Film} onClick={fetchPrompts} loading={loading} disabled={!videoId || loading}>Promptları Getir</Button>
+        </div>
+      </Panel>
+      {prompts.length > 0 && (
+        <Panel className="p-4 space-y-2">
+          <p className="label-xs mb-2">Üretilen sahneler</p>
+          <div className="space-y-1">
+            {prompts.map((p, i) => (
+              <div key={i} className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5">
+                <div className="flex items-center justify-between mb-1">
+                  <Badge tone="lime">{i + 1}</Badge>
+                  <span className="text-[9px] text-zinc-500">Kling/Hailuo/PixVerse uyumlu</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="mono text-xs text-zinc-200 break-words">{p}</span>
+                  <Button size="xs" icon={Copy} onClick={() => copyPrompt(p)}>Kopyala</Button>
+                </div>
               </div>
             ))}
           </div>

@@ -2,21 +2,58 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
+import os
+import shutil
 import textwrap
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile, File
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import settings
 from ..database import get_db
 from ..models import Channel, Script, TikTokMetric, Video
 from ..schemas import CompilationRequest, VideoUpdate
+from ..security import decode_access_token
 from ..services import guard_service, video_service
 from ..services.audit import log_action
 from ..services.event_bus import bus
 from .common import row, rows
+
+router = APIRouter(prefix="/api/videos", tags=["videos"])
+
+# ------------------------------------------------------------------ medya klasörleri
+_MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", "") or str(settings.db_path.parent / "media"))
+CLIPS_DIR = _MEDIA_ROOT / "clips"
+OUTPUT_DIR = _MEDIA_ROOT / "output"
+VOICE_DIR = _MEDIA_ROOT / "voice"
+for _d in (CLIPS_DIR, OUTPUT_DIR, VOICE_DIR):
+    try:
+        _d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+
+_ALLOWED_VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm"}
+
+
+def _bearer_token(request: Request) -> str | None:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return None
+
+
+async def get_current_user(request: Request) -> dict[str, Any]:
+    token = _bearer_token(request) or request.query_params.get("token")
+    payload = decode_access_token(token)
+    if payload is None:
+        raise HTTPException(status_code=401, detail="Kimlik doğrulama gerekli.")
+    return payload
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
 
@@ -143,7 +180,7 @@ async def toggle_backup(video_id: int, value: bool = True, db: AsyncSession = De
 
 
 @router.get("/{video_id}/preview")
-async def preview(video_id: int, db: AsyncSession = Depends(get_db)):
+async def preview(video_id: int, request: Request, db: AsyncSession = Depends(get_db), _user: dict = Depends(get_current_user)):
     video = await db.get(Video, video_id)
     if not video:
         raise HTTPException(404, "Video bulunamadı")
@@ -202,6 +239,45 @@ async def preview(video_id: int, db: AsyncSession = Depends(get_db)):
         media_type="image/svg+xml",
         headers={"Cache-Control": "public, max-age=300"},
     )
+
+
+@router.post("/upload")
+async def upload_clip(
+    request: Request,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    _user: dict = Depends(get_current_user),
+):
+    """Kullanıcının dışarıdan ürettiği 9:16 video klipini kaydeder (.mp4/.mov)."""
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in _ALLOWED_VIDEO_EXT:
+        raise HTTPException(status_code=400, detail="Sadece .mp4/.mov/.m4v/.webm kabul edilir.")
+    digest = hashlib.sha1(f"{file.filename}{datetime.now(timezone.utc).isoformat()}".encode()).hexdigest()[:12]
+    dest = CLIPS_DIR / f"{digest}{ext}"
+    try:
+        with dest.open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Kayıt hatası: {exc}") from exc
+    finally:
+        file.file.close()
+    return {
+        "ok": True,
+        "clip_id": digest,
+        "filename": file.filename,
+        "path": str(dest),
+        "url": f"/media/clips/{digest}{ext}",
+        "size_bytes": dest.stat().st_size,
+    }
+
+
+@router.get("/{video_id}/prompts")
+async def get_prompts(video_id: int, _user: dict = Depends(get_current_user)):
+    """Üretilmiş AI 9:16 video promptlarını döndürür (kopyalanabilir)."""
+    from ..services.video_service import get_video_prompts
+
+    prompts = await get_video_prompts(video_id)
+    return {"video_id": video_id, "prompts": prompts}
 
 
 @router.delete("/{video_id}")

@@ -1,9 +1,21 @@
-"""Video render adaptörü — simülasyon ilerlemesi + SSE yayını."""
+"""Video render adaptörü — gerçek FFmpeg montajı + AI video prompt üretimi.
+
+Gerçek akış:
+  1. Senaryodan Kling/Hailuo/PixVerse uyumlu İngilizce 9:16 video promptları üretilir.
+  2. Kullanıcı yüklediği .mp4/.mov klipleri (veya varsayılan B-roll) FFmpeg ile 9:16'ye daraltılır.
+  3. edge-tts Türkçe sesi FFmpeg ile birleştirilir.
+  4. Çıktı: -c:v libx264 -pix_fmt yuv420p -movflags +faststart -c:a aac (mobil/tarayıcı uyumlu).
+"""
 from __future__ import annotations
 
 import asyncio
-import random
+import hashlib
+import os
+import shutil
+import textwrap
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 
 from sqlalchemy import select
 
@@ -13,22 +25,66 @@ from ..models import Script, Video
 from . import guard_service
 from .event_bus import bus
 
+MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", "") or str(settings.db_path.parent / "media"))
+CLIPS_DIR = MEDIA_ROOT / "clips"
+OUTPUT_DIR = MEDIA_ROOT / "output"
+VOICE_DIR = MEDIA_ROOT / "voice"
+for _d in (CLIPS_DIR, OUTPUT_DIR, VOICE_DIR):
+    try:
+        _d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+
 RENDER_STEPS = [
-    (6, "Sahne grafiği hazırlanıyor"),
-    (18, "Karakter referansları sabitleniyor"),
-    (32, "9:16 kareler üretiliyor"),
-    (48, "TTS seslendirme birleştiriliyor"),
-    (63, "SFX ve zaman çizelgesi hizalanıyor"),
-    (76, "Altyazı safe-zone kontrolü"),
-    (88, "Renk ve render sıkıştırma"),
+    (10, "Klip dosyaları taranıyor"),
+    (25, "TTS seslendirmesi hazırlanıyor"),
+    (40, "FFmpeg 9:16 montajı başlatılıyor"),
+    (70, "Video kodlanıyor (libx264 / yuv420p / faststart)"),
+    (90, "Ses birleştiriliyor (AAC)"),
     (100, "Hazır — yayına uygun"),
 ]
 
 
-def estimate_cost(duration_sec: float, provider: str | None = None) -> float:
-    provider = provider or settings.video_provider or "simulated"
-    base = {"simulated": 0.012, "runway": 0.06, "veo": 0.09, "kling": 0.05}.get(provider, 0.03)
-    return round(base + float(duration_sec) * 0.0042, 4)
+def _ffmpeg_path() -> str:
+    """Sistem ffmpeg veya imageio-ffmpeg binary'sini döndürür."""
+    ff = shutil.which("ffmpeg")
+    if ff:
+        return ff
+    try:
+        import imageio_ffmpeg  # type: ignore
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        return "ffmpeg"
+
+
+def _generate_prompts_from_script(script: Script) -> list[str]:
+    """Senaryodan Kling/Hailuo/PixVerse uyumlu İngilizce 9:16 video promptları üretir."""
+    title = (script.title or "video").strip()
+    hook = (script.hook_0_2s or "").strip()
+    shots = script.shots_json or []
+    prompts: list[str] = []
+
+    if shots:
+        for i, shot in enumerate(shots[:6]):
+            desc = str(shot)[:180] if not isinstance(shot, dict) else str(shot.get("description", shot.get("text", "")))[:180]
+            prompts.append(
+                f"Cinematic 9:16 vertical video, scene {i + 1}: {desc}. "
+                f"Highly detailed, 4K, vertical format, mobile-optimized, "
+                f"professional cinematic lighting, engaging visual style. "
+                f"Context: {title}. Hook: {hook[:100]}."
+            )
+    else:
+        content_parts = [p.strip() for p in (script.title or "").split(".") if p.strip()][:6] or [title]
+        for i, part in enumerate(content_parts):
+            prompts.append(
+                f"Cinematic 9:16 vertical video, scene {i + 1}: {part[:180]}. "
+                f"Highly detailed, 4K, vertical format, mobile-optimized, "
+                f"professional cinematic lighting, engaging visual style. "
+                f"Context: {title}. Hook: {hook[:100]}."
+            )
+
+    return prompts
 
 
 async def _set_progress(video_id: int, pct: float, note: str) -> None:
@@ -46,8 +102,128 @@ async def _set_progress(video_id: int, pct: float, note: str) -> None:
     )
 
 
+async def _synthesize_tts(text: str, voice_profile_id: str = "") -> Path | None:
+    """edge-tts ile Türkçe MP4 ses dosyası üretir; dosya yolunu döndürür."""
+    from .tts_service import synthesize, VOICE_DIR
+
+    result = await synthesize(text, voice_profile_id=voice_profile_id)
+    if result.get("audio_url") and result.get("provider") != "simulated":
+        rel = result["audio_url"].lstrip("/")
+        return VOICE_DIR / rel
+    return None
+
+
+async def _run_ffmpeg(args: list[str]) -> None:
+    proc = await asyncio.create_subprocess_exec(
+        _ffmpeg_path(),
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"FFmpeg hatası (çıkış kodu {proc.returncode}): {stderr.decode(errors='ignore')[:500]}"
+        )
+
+
+async def _scale_to_9x16(input_path: Path, output_path: Path) -> None:
+    """Girdi videoyu 9:16 (1080x1920) crop/pad ile uyarlar."""
+    await _run_ffmpeg(
+        [
+            "-y",
+            "-i",
+            str(input_path),
+            "-vf",
+            "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,format=yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "23",
+            "-an",
+            str(output_path),
+        ]
+    )
+
+
+async def _merge_with_audio(video_path: Path, audio_path: Path | None, output_path: Path) -> None:
+    """Videoyu (ve opsiyonel ses) son MP4'e birleştirir."""
+    if audio_path and audio_path.exists():
+        await _run_ffmpeg(
+            [
+                "-y",
+                "-i",
+                str(video_path),
+                "-i",
+                str(audio_path),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
+                "-shortest",
+                str(output_path),
+            ]
+        )
+    else:
+        await _run_ffmpeg(
+            [
+                "-y",
+                "-i",
+                str(video_path),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-an",
+                str(output_path),
+            ]
+        )
+
+
+async def _compile_clips(clips: list[Path], output_path: Path) -> None:
+    """Birden fazla klipi ardışık olarak birleştirir (concat demuxer)."""
+    list_file = OUTPUT_DIR / f"concat_{hashlib.sha1(str(output_path).encode()).hexdigest()[:8]}.txt"
+    try:
+        lines = [f"file '{c.resolve()}'" for c in clips]
+        list_file.write_text("\n".join(lines), encoding="utf-8")
+        await _run_ffmpeg(
+            [
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(list_file),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-an",
+                str(output_path),
+            ]
+        )
+    finally:
+        try:
+            list_file.unlink()
+        except OSError:
+            pass
+
+
 async def render_video(video_id: int) -> None:
-    """Arka planda çalışır; her adımda DB + SSE günceller. Hata olsa bile failed işaretler."""
+    """Arka planda çalışır; gerçek FFmpeg ile 9:16 MP4 üretir. DB + SSE günceller."""
     try:
         if guard_service.kill_switch_cached():
             async with SessionLocal() as db:
@@ -56,52 +232,119 @@ async def render_video(video_id: int) -> None:
                     video.production_status = "paused"
                     await db.commit()
             return
+
         async with SessionLocal() as db:
             video = await db.get(Video, video_id)
             if not video:
                 return
+            script = await db.get(Script, video.script_id) if video.script_id else None
             video.production_status = "rendering"
             video.render_progress_pct = 1
-            video.provider_used = settings.video_provider if settings.video_api_key else "simulated"
+            video.provider_used = "ffmpeg"
             await db.commit()
             title = video.title
+            script_text = (script.title or "") + ". " + (script.hook_0_2s or "") if script else ""
+
         await bus.publish("render.start", {"video_id": video_id, "title": title})
-        for pct, note in RENDER_STEPS:
-            await asyncio.sleep(random.uniform(0.35, 0.75))
-            if guard_service.kill_switch_cached():
-                async with SessionLocal() as db:
-                    paused = await db.get(Video, video_id)
-                    if paused:
-                        paused.production_status = "paused"
-                        await db.commit()
-                        paused_pct = paused.render_progress_pct
-                    else:
-                        paused_pct = pct
-                await bus.publish(
-                    "render.progress",
-                    {
-                        "video_id": video_id,
-                        "title": title,
-                        "progress": paused_pct,
-                        "note": "Acil durdurma — render duraklatıldı",
-                    },
-                )
-                return
-            await _set_progress(video_id, float(pct), note)
+
+        # 1) AI promptları üret ve script'e kaydet
+        prompts: list[str] = []
+        if script:
+            prompts = _generate_prompts_from_script(script)
+            async with SessionLocal() as db:
+                db_script = await db.get(Script, script.id)
+                if db_script:
+                    db_script.video_prompt_9x16 = "\n".join(f"{i+1}. {p}" for i, p in enumerate(prompts))
+                    await db.commit()
+
+        await _set_progress(video_id, 10, "Klip dosyaları taranıyor")
+
+        # 2) TTS sesi hazırla
+        audio_path: Path | None = None
+        if script:
+            await _set_progress(video_id, 25, "TTS seslendirmesi hazırlanıyor")
+            audio_path = await _synthesize_tts(script_text or script.title)
+
+        # 3) Klipleri topla
+        clips = sorted(CLIPS_DIR.glob("*.mp4")) + sorted(CLIPS_DIR.glob("*.mov")) + sorted(CLIPS_DIR.glob("*.m4v")) + sorted(CLIPS_DIR.glob("*.webm"))
+        if not clips:
+            # Hiç klip yoksa boş bir test kartı üret
+            placeholder = OUTPUT_DIR / f"placeholder_{video_id}.mp4"
+            await _run_ffmpeg(
+                [
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=black:s=1080x1920:d=15",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                    "-an",
+                    str(placeholder),
+                ]
+            )
+            clips = [placeholder]
+
+        await _set_progress(video_id, 40, "FFmpeg 9:16 montajı başlatılıyor")
+
+        # 4) Klipleri birleştir ve 9:16'ye çevir
+        compiled = OUTPUT_DIR / f"compiled_{video_id}.mp4"
+        if len(clips) == 1:
+            await _scale_to_9x16(clips[0], compiled)
+        else:
+            await _compile_clips(clips, compiled)
+
+        await _set_progress(video_id, 70, "Video kodlanıyor (libx264 / yuv420p / faststart)")
+
+        # 5) Sesle birleştir, son çıktı
+        final_output = OUTPUT_DIR / f"{video_id}.mp4"
+        await _merge_with_audio(compiled, audio_path, final_output)
+
+        await _set_progress(video_id, 90, "Ses birleştiriliyor (AAC)")
+
+        # 6) Süreyi ölç ve DB'ye kaydet
+        probe_proc = await asyncio.create_subprocess_exec(
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(final_output),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        probe_out, _ = await probe_proc.communicate()
+        duration_sec = 14.0
+        try:
+            duration_sec = float(probe_out.decode().strip())
+        except (ValueError, AttributeError):
+            pass
+
         async with SessionLocal() as db:
             video = await db.get(Video, video_id)
             if video:
                 video.production_status = "ready"
                 video.render_progress_pct = 100
-                video.file_or_preview_url = f"/api/videos/{video.id}/preview"
-                video.thumbnail_url = f"/api/videos/{video.id}/preview"
-                video.estimated_cost_usd = estimate_cost(video.duration_sec, video.provider_used)
-                script = await db.get(Script, video.script_id) if video.script_id else None
+                video.duration_sec = duration_sec
+                video.file_or_preview_url = f"/media/output/{video_id}.mp4"
+                video.thumbnail_url = video.file_or_preview_url
+                video.estimated_cost_usd = round(0.012 + duration_sec * 0.0042, 4)
                 if script:
                     script.status = "ready"
                 await db.commit()
-                video_title = video.title
-        await bus.publish("render.complete", {"video_id": video_id, "title": video_title})
+                final_title = video.title
+
+        await bus.publish("render.complete", {"video_id": video_id, "title": final_title})
+        await bus.publish(
+            "video.prompts_ready",
+            {"video_id": video_id, "prompts": prompts},
+        )
     except Exception as exc:  # pragma: no cover - arka plan güvenliği
         async with SessionLocal() as db:
             video = await db.get(Video, video_id)
@@ -112,7 +355,7 @@ async def render_video(video_id: int) -> None:
 
 
 async def build_compilation(channel_id: int | None, series_id: int | None, video_ids: list[int]) -> Video:
-    """5-6 kısa videoyu 60+ saniyelik Creator Rewards derlemesine çevirir."""
+    """Hazır 9:16 videoları FFmpeg ile tek 60+ saniyelik derlemeye birleştirir."""
     async with SessionLocal() as db:
         query = select(Video).where(Video.production_status == "ready", Video.is_compilation_60s.is_(False))
         if channel_id:
@@ -145,15 +388,47 @@ async def build_compilation(channel_id: int | None, series_id: int | None, video
         )
         db.add(compilation)
         await db.flush()
-        compilation.file_or_preview_url = f"/api/videos/{compilation.id}/preview"
+        compilation.file_or_preview_url = f"/media/output/{compilation.id}.mp4"
         compilation.thumbnail_url = compilation.file_or_preview_url
         await db.commit()
         await db.refresh(compilation)
         comp_id = compilation.id
         comp_title = compilation.title
+
     await bus.publish("compilation.start", {"video_id": comp_id, "title": comp_title})
+
+    # Gerçek FFmpeg ile dosyaları birleştir
+    clip_paths = []
+    for v in videos:
+        if v.file_or_preview_url:
+            p = Path(v.file_or_preview_url.lstrip("/"))
+            if p.exists():
+                clip_paths.append(p)
+    output_path = OUTPUT_DIR / f"comp_{comp_id}.mp4"
+    if clip_paths:
+        await _compile_clips(clip_paths, output_path)
+    else:
+        # Hiç dosya yoksa placeholder
+        await _run_ffmpeg(
+            [
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=1080x1920:d=60",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-an",
+                str(output_path),
+            ]
+        )
+
     for pct in (25, 52, 78, 100):
-        await asyncio.sleep(0.9)
+        await asyncio.sleep(0.2)
         async with SessionLocal() as db:
             video = await db.get(Video, comp_id)
             if video:
@@ -161,9 +436,28 @@ async def build_compilation(channel_id: int | None, series_id: int | None, video
                 video.production_status = "ready" if pct == 100 else "rendering"
                 await db.commit()
         await bus.publish("render.progress", {"video_id": comp_id, "title": comp_title, "progress": pct})
+
     await bus.publish("compilation.complete", {"video_id": comp_id, "title": comp_title})
     async with SessionLocal() as db:
         video = await db.get(Video, comp_id)
         if video:
             await db.refresh(video)
         return video
+
+
+def estimate_cost(duration_sec: float, provider: str | None = None) -> float:
+    provider = provider or settings.video_provider or "ffmpeg"
+    base = {"ffmpeg": 0.005, "runway": 0.06, "veo": 0.09, "kling": 0.05}.get(provider, 0.03)
+    return round(base + float(duration_sec) * 0.0042, 4)
+
+
+async def get_video_prompts(video_id: int) -> list[str]:
+    """Bir video için üretilmiş AI promptlarını döndürür (script.video_prompt_9x16)."""
+    async with SessionLocal() as db:
+        video = await db.get(Video, video_id)
+        if not video or not video.script_id:
+            return []
+        script = await db.get(Script, video.script_id)
+        if not script or not script.video_prompt_9x16:
+            return []
+        return [line.strip() for line in script.video_prompt_9x16.split("\n") if line.strip()]

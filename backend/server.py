@@ -161,8 +161,10 @@ async def meta():
 if FRONTEND_DIST.exists() and (FRONTEND_DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 
-# Üretilen medya (TTS sesleri vb.) servisi
-_MEDIA_ROOT = ROOT_DIR / "data" / "media"
+# Üretilen medya (TTS sesleri, klip yüklemeleri, render çıktıları) servisi
+# Render persistent diski /var/data, yerelde fallback data/media.
+import os as _os  # noqa: E402
+_MEDIA_ROOT = Path(_os.getenv("MEDIA_ROOT", "") or str(settings.db_path.parent / "media"))
 try:
     _MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 except OSError:

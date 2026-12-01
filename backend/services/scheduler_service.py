@@ -173,6 +173,10 @@ async def process_publish_queue() -> None:
 
 
 async def sync_metrics() -> None:
+    if not settings.simulation_mode:
+        # Gerçek metrikler yalnızca TikTok API entegrasyonu ile gelir;
+        # simulation_mode kapalıysa sahte veri üretilmez.
+        return
     async with SessionLocal() as db:
         videos = (
             await db.execute(
