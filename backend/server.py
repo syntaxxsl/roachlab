@@ -147,7 +147,7 @@ async def meta():
         "services": {
             "llm": "live" if settings.openai_api_key else "simulation",
             "video": "live" if settings.video_api_key else "simulation",
-            "tts": "live" if settings.elevenlabs_api_key else "simulation",
+            "tts": "live (edge-tts)" if not settings.elevenlabs_api_key else "live (elevenlabs)",
             "tiktok": "live" if settings.tiktok_access_token else "simulation",
             "telegram": "live" if settings.telegram_bot_token else "simulation",
         },
@@ -157,6 +157,15 @@ async def meta():
 # ---------------------------------------------------------------- statik frontend
 if FRONTEND_DIST.exists() and (FRONTEND_DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+# Üretilen medya (TTS sesleri vb.) servisi
+_MEDIA_ROOT = ROOT_DIR / "data" / "media"
+try:
+    _MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+except OSError:
+    pass
+if _MEDIA_ROOT.exists():
+    app.mount("/media", StaticFiles(directory=_MEDIA_ROOT), name="media")
 
 
 @app.get("/icons/{filename}", include_in_schema=False)
