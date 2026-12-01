@@ -7,7 +7,7 @@ services:
     branch: main
     healthCheckPath: /api/health
     buildCommand: pip install -r requirements.txt && cd frontend && export NODE_OPTIONS="--max-old-space-size=256" && npm ci && npm run build
-    startCommand: python3 backend/server.py 2>&1 || (echo "SERVER EXITED WITH CODE $?"; exit 1)
+    startCommand: cd /opt/render/project/src && python3 backend/server.py
     autoDeploy: true
     envVars:
       - key: PYTHON_VERSION
