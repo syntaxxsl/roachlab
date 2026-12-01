@@ -1,1 +1,2 @@
-FULL_CONFIG_CONTENT
+import os
+print('hello')
