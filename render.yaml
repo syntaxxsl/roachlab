@@ -1,0 +1,59 @@
+services:
+  - type: web
+    name: roachlab-v2
+    runtime: python
+    plan: pro
+    region: frankfurt
+    branch: main
+    healthCheckPath: /api/health
+    buildCommand: pip install -r requirements.txt && cd frontend && npm ci && npm run build
+    startCommand: python backend/server.py
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: APP_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: SEED_ON_START
+        value: "true"
+      - key: SIMULATION_MODE
+        value: "true"
+      # Kalıcı diski kullan (Sıfır veri kaybı)
+      - key: SQLITE_PATH
+        value: /var/data/roachlab.db
+      - key: TZ
+        value: Europe/Istanbul
+      # Gerçek API'ler için değerleri Render panelinden girin.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: gpt-4o-mini
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: VIDEO_PROVIDER
+        value: simulated
+      - key: VIDEO_API_KEY
+        sync: false
+      - key: TIKTOK_ACCESS_TOKEN
+        sync: false
+      - key: TIKTOK_OPEN_ID
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+    disk:
+      name: roachlab-data
+      mountPath: /var/data
+      sizeGB: 10
+
+# PostgreSQL'e geçmek isterseniz aşağıdaki bloğu açın ve web servisine
+# DATABASE_URL değerini fromDatabase ile bağlayın.
+# databases:
+#   - name: roachlab-db
+#     plan: basic-256mb
+#     region: frankfurt
+#     databaseName: roachlab
+#     user: roachlab
