@@ -79,7 +79,7 @@ class Settings:
     # Harici servis anahtarları (boşsa simülasyon devreye girer)
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "").strip()
     openai_base_url: str = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    llm_model: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
+    llm_model: str = (os.getenv("OPENAI_MODEL", "").strip() or os.getenv("LLM_MODEL", "").strip() or "llama-3.3-70b-versatile")
     elevenlabs_api_key: str = os.getenv("ELEVENLABS_API_KEY", "").strip()
     video_provider: str = os.getenv("VIDEO_PROVIDER", "simulated")
     video_api_key: str = os.getenv("VIDEO_API_KEY", "").strip()
