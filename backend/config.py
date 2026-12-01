@@ -61,7 +61,7 @@ def _resolve_jwt_secret() -> str:
 
 
 class Settings:
-    app_name: str = "RoachLab v2"
+    app_name: str = "RoachLab v3"
     app_env: str = os.getenv("APP_ENV", "development")
     port: int = int(os.getenv("PORT", "8000"))
     host: str = os.getenv("HOST", "0.0.0.0")

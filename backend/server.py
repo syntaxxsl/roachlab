@@ -183,7 +183,7 @@ async def index():
         return FileResponse(index_file)
     return JSONResponse(
         {
-            "app": "RoachLab v2 (Pro Studio)",
+            "app": "RoachLab v3 (Ultimate Studio)",
             "message": "Frontend henüz derlenmedi. `cd frontend && npm install && npm run build` çalıştırın.",
             "api_docs": "/docs",
             "health": "/api/health",
@@ -207,7 +207,7 @@ async def spa_fallback(full_path: str, request: Request):
 if __name__ == "__main__":
     import uvicorn
 
-    print(f"🪳  RoachLab v2 başlıyor → http://{settings.host}:{settings.port}")
+    print(f"🪳  RoachLab v3 başlıyor → http://{settings.host}:{settings.port}")
     # Tek süreç: SQLite WAL + APScheduler + SSE tek worker'a bağlıdır.
     # Render WEB_CONCURRENCY=2 verdiğinde uvicorn çoklu worker isteyip
     # (uygulama nesne olarak verildiği için) süreci sonlandırıyordu.
