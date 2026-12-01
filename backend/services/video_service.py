@@ -21,7 +21,7 @@ from sqlalchemy import select
 
 from ..config import settings
 from ..database import SessionLocal
-from ..models import Script, Video
+from ..models import CharacterBible, Script, Video
 from . import guard_service
 from .event_bus import bus
 
@@ -58,18 +58,33 @@ def _ffmpeg_path() -> str:
         return "ffmpeg"
 
 
-def _generate_prompts_from_script(script: Script) -> list[str]:
-    """Senaryodan Kling/Hailuo/PixVerse uyumlu İngilizce 9:16 video promptları üretir."""
+def _character_lock_string(character_descriptions: list[str] | None) -> str:
+    """Karakter tanımlarını prompt başına ekler (Kling/Hailuo/PixVerse uyumlu)."""
+    if not character_descriptions:
+        return ""
+    cleaned = [d.strip() for d in character_descriptions if d and d.strip()]
+    if not cleaned:
+        return ""
+    return "CHARACTER LOCK (must remain consistent across all scenes): " + " | ".join(cleaned) + ". "
+
+
+def _generate_prompts_from_script(script: Script, character_descriptions: list[str] | None = None) -> list[str]:
+    """Senaryodan Kling/Hailuo/PixVerse uyumlu İngilizce 9:16 video promptları üretir.
+
+    character_descriptions: CharacterBible.visual_prompt_lock değerleri; her promptun başına
+    eklenir ki karakterler tüm sahnelerde tutarlı kalsın.
+    """
     title = (script.title or "video").strip()
     hook = (script.hook_0_2s or "").strip()
     shots = script.shots_json or []
     prompts: list[str] = []
+    char_lock = _character_lock_string(character_descriptions)
 
     if shots:
         for i, shot in enumerate(shots[:6]):
             desc = str(shot)[:180] if not isinstance(shot, dict) else str(shot.get("description", shot.get("text", "")))[:180]
             prompts.append(
-                f"Cinematic 9:16 vertical video, scene {i + 1}: {desc}. "
+                f"{char_lock}Cinematic 9:16 vertical video, scene {i + 1}: {desc}. "
                 f"Highly detailed, 4K, vertical format, mobile-optimized, "
                 f"professional cinematic lighting, engaging visual style. "
                 f"Context: {title}. Hook: {hook[:100]}."
@@ -78,7 +93,7 @@ def _generate_prompts_from_script(script: Script) -> list[str]:
         content_parts = [p.strip() for p in (script.title or "").split(".") if p.strip()][:6] or [title]
         for i, part in enumerate(content_parts):
             prompts.append(
-                f"Cinematic 9:16 vertical video, scene {i + 1}: {part[:180]}. "
+                f"{char_lock}Cinematic 9:16 vertical video, scene {i + 1}: {part[:180]}. "
                 f"Highly detailed, 4K, vertical format, mobile-optimized, "
                 f"professional cinematic lighting, engaging visual style. "
                 f"Context: {title}. Hook: {hook[:100]}."
@@ -247,10 +262,23 @@ async def render_video(video_id: int) -> None:
 
         await bus.publish("render.start", {"video_id": video_id, "title": title})
 
-        # 1) AI promptları üret ve script'e kaydet
-        prompts: list[str] = []
+        # 1) Karakter kilidi: Script'teki lead/foil/third karakterlerin
+        #    CharacterBible.visual_prompt_lock değerlerini topla.
+        character_descriptions: list[str] = []
         if script:
-            prompts = _generate_prompts_from_script(script)
+            async with SessionLocal() as db:
+                char_ids = [
+                    script.lead_character_id,
+                    script.foil_character_id,
+                    script.third_character_id,
+                ]
+                for cid in char_ids:
+                    if cid:
+                        char = await db.get(CharacterBible, cid)
+                        if char and char.visual_prompt_lock:
+                            character_descriptions.append(char.visual_prompt_lock)
+
+            prompts = _generate_prompts_from_script(script, character_descriptions=character_descriptions)
             async with SessionLocal() as db:
                 db_script = await db.get(Script, script.id)
                 if db_script:
