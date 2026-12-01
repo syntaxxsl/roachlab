@@ -7,7 +7,7 @@ from __future__ import annotations
 import random
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..comedy_data import (
@@ -37,6 +37,7 @@ from ..models import (
 )
 from . import critic_service
 from .llm_service import simulate_payload
+from ..config import settings
 
 
 def _now() -> datetime:
@@ -52,9 +53,9 @@ async def _seed_settings(db: AsyncSession) -> None:
         ("tiktok_open_id", "", False, "TikTok Open ID"),
         ("telegram_bot_token", "", True, "Telegram Bot Token"),
         ("telegram_chat_id", "", False, "Telegram Chat ID"),
-        ("llm_model", "gpt-4o-mini", False, "LLM Modeli"),
+        ("llm_model", settings.llm_model, False, "LLM Modeli"),
         ("video_provider", "simulated", False, "Video Sağlayıcı"),
-        ("simulation_mode", "true", False, "Simülasyon Modu"),
+        ("simulation_mode", "true" if settings.simulation_mode else "false", False, "Simülasyon Modu"),
         ("auto_publish_default", "approval_required", False, "Varsayılan Yayın Modu"),
         ("daily_limit_default", "6", False, "Varsayılan Günlük Limit"),
         ("guard_strictness", "balanced", False, "Compliance Guard Seviyesi"),
@@ -595,12 +596,74 @@ async def _seed_audit(db: AsyncSession) -> None:
         )
 
 
+async def _apply_production_settings(db: AsyncSession) -> None:
+    """Sistem ayarlarını production (sıfır başlangıç) moduna getirir."""
+    rows = (await db.execute(select(SystemSetting))).scalars().all()
+    for row in rows:
+        if row.key == "simulation_mode":
+            row.value = "false"
+        elif row.key == "llm_model" and not row.value:
+            row.value = settings.llm_model
+    # simulation_mode yoksa ekle
+    if not any(r.key == "simulation_mode" for r in rows):
+        db.add(SystemSetting(key="simulation_mode", value="false", is_secret=False, label="Simülasyon Modu"))
+
+
+async def seed_minimal(db: AsyncSession) -> dict[str, int]:
+    """Sadece temel karakter tanımları + sistem ayarları + kanallar (sıfır başlangıç)."""
+    await _seed_settings(db)
+    channels = await _seed_channels(db)
+    characters = await _seed_characters(db)
+    await _apply_production_settings(db)
+    await db.commit()
+    return {
+        "channels": len(channels),
+        "characters": len(characters),
+        "mode": "minimal",
+    }
+
+
+async def purge_simulation_data(db: AsyncSession) -> dict[str, int]:
+    """Sahte senaryo/metric/yorum/görev/audit/series verilerini siler; sayaçları sıfırlar."""
+    for model in (Script, Video, TikTokMetric, CommentInsight, ScheduleQueueItem, LoreEvent, RadarItem, AuditLog, Series):
+        await db.execute(delete(model))
+    # Pattern / Character / Environment kullanım sayaçlarını sıfırla
+    for p in (await db.execute(select(Pattern))).scalars().all():
+        p.usage_count = 0
+        p.avg_retention_rate = 0.0
+        p.avg_engagement_rate = 0.0
+    for c in (await db.execute(select(CharacterBible))).scalars().all():
+        c.usage_count = 0
+    for e in (await db.execute(select(EnvironmentBible))).scalars().all():
+        e.usage_count = 0
+    await _apply_production_settings(db)
+    await db.commit()
+    return {"purged": 1}
+
+
 async def seed_all(db: AsyncSession, force: bool = False) -> dict[str, int]:
     existing = (await db.execute(select(Channel.id))).scalars().first()
     if existing and not force:
         return {"skipped": 1}
     if existing and force:
         await reset_all(db, seed_after=False)
+
+    # app_settings simulation_mode kontrolü
+    sim_row = (await db.execute(select(SystemSetting).where(SystemSetting.key == "simulation_mode"))).scalar_one_or_none()
+    sim_mode = True
+    if sim_row is not None:
+        sim_mode = str(sim_row.value).strip().lower() in {"1", "true", "yes", "on"}
+    elif not settings.simulation_mode:
+        sim_mode = False
+
+    if not sim_mode or not settings.simulation_mode:
+        # Minimal seed (production clean state)
+        await _seed_settings(db)
+        channels = await _seed_channels(db)
+        characters = await _seed_characters(db)
+        await _apply_production_settings(db)
+        await db.commit()
+        return {"channels": len(channels), "characters": len(characters), "mode": "minimal"}
 
     await _seed_settings(db)
     channels = await _seed_channels(db)

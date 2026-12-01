@@ -308,8 +308,8 @@ async def cost_route(payload: dict, db: AsyncSession = Depends(get_db)):
     if groq_active:
         script_rec = {
             "provider": "groq",
-            "model_premium": "llama-3.3-70b-versatile",
-            "model_economic": "llama-3.1-8b-instant",
+            "model_premium": settings.llm_model,
+            "model_economic": settings.llm_model,
             "cost_per_call": 0.0,
             "quality": 9.0,
         }
