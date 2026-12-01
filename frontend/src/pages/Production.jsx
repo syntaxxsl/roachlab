@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
   Archive, AudioLines, BarChart3, Clapperboard, Copy, DollarSign, FileText, Film, Gauge, Layers,
-  Mic, Music, Scissors, ShieldCheck, Sparkles, Timer, Upload, Wand2, Zap,
+  Mic, Music, Scissors, ShieldCheck, Share, Sparkles, Timer, Upload, Wand2, Zap,
 } from 'lucide-react'
 import { useChannel } from '../components/ChannelContext'
 import { useApi, useApiMutation } from '../lib/api'
@@ -23,6 +23,76 @@ const TABS = [
   { value: 'prompts', label: 'AI Promptlar', icon: Film },
   { value: 'quick', label: 'Hızlı Üretim', icon: Zap },
 ]
+
+function QuickProductionWizard({ mutation }) {
+  const handleStart = () => {
+    mutation.mutate(
+      { path: '/api/v3/quick-production', body: {}, successMessage: 'Hızlı üretim başlatıldı' },
+      { onSuccess: (res) => alert(res?.data?.note) }
+    )
+  }
+  return (
+    <Button icon={Zap} onClick={handleStart} className="mt-4">
+      Hızlı Üretim Başla
+    </Button>
+  )
+}
+
+function ClipUploadTab({ mutation }) {
+  const [file, setFile] = useState(null);
+  const handleUpload = async (e) => {
+    e.preventDefault();
+    if (file) {
+      const formData = new FormData();
+      formData.append('file', file);
+      await mutation.mutate({ body: formData, successMessage: 'Klip yüklendi' });
+    }
+  };
+  return (
+    <div className="space-y-3">
+      <Button icon={Upload} onClick={() => setFile(null)} className="mb-2">Yenile</Button>
+      <input type="file" accept="video/*" onChange={e => setFile(e.target.files[0])} className="mb-2" />
+      <Button icon={Upload} onClick={handleUpload} className="mt-2">
+        Yükle ve İşle
+      </Button>
+    </div>
+  );
+}
+
+function PromptsTab({ mutation }) {
+  const [prompts, setPrompts] = useState([]);
+  const fetchPrompts = async () => {
+    const data = await mutation.mutate({ path: '/api/v3/prompts', body: { channelId }, successMessage: 'Yükleniyor...' });
+    setPrompts(data?.data?.prompts || []);
+  };
+  return (
+    <div className="p-4 space-y-2">
+      <Button icon={Copy} onClick={fetchPrompts} className="mb-2">Prompts Al</Button>
+      {prompts.length === 0 ? (
+        <EmptyState title="Prompts yok" description="Bir video seçin ve üretimi başlatın." />
+      ) : (
+        <div className="space-y-1">
+          {prompts.map((p, i) => (
+            <div key={i} className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5">
+              <div className="flex items-center justify-between mb-1">
+                <Badge tone="lime">{i + 1}</Badge>
+                <span className="text-[9px] text-zinc-500">Kling/Hailuo/PixVerse uyumlu</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button size="xs" icon={Copy} onClick={() => copyPrompt(p)} className="mr-1">
+                  Kopyala
+                </Button>
+                <Button size="xs" icon={Share} onClick={() => copyLink(p)} className="ml-1">
+                  Paylaş
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Production() {
   const { channelId, channel } = useChannel()
