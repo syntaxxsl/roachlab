@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import settings
 from ..database import get_db
 from ..models import (
     Blooper,
@@ -303,15 +304,26 @@ async def metadata_scrub(payload: dict, db: AsyncSession = Depends(get_db)):
 async def cost_route(payload: dict, db: AsyncSession = Depends(get_db)):
     await guard_service.assert_generation_allowed(db, action="cost-route", estimated_cost_usd=0.0001)
     task = payload.get("task", "script")
+    groq_active = bool(settings.openai_api_key) and "groq" in settings.openai_base_url
+    if groq_active:
+        script_rec = {
+            "provider": "groq",
+            "model_premium": "llama-3.3-70b-versatile",
+            "model_economic": "llama-3.1-8b-instant",
+            "cost_per_call": 0.0,
+            "quality": 9.0,
+        }
+    else:
+        script_rec = {"provider": "gpt-4o-mini", "cost_per_call": 0.0003, "quality": 8.2}
     providers = {
-        "script": {"provider": "gpt-4o-mini", "cost_per_call": 0.0003, "quality": 8.2},
-        "tts": {"provider": "elevenlabs", "cost_per_call": 0.012, "quality": 9.1},
+        "script": script_rec,
+        "tts": {"provider": "edge-tts (free)" if not settings.elevenlabs_api_key else "elevenlabs", "cost_per_call": 0.0 if not settings.elevenlabs_api_key else 0.012, "quality": 8.5},
         "video": {"provider": "runway", "cost_per_call": 0.06, "quality": 8.5},
         "sfx": {"provider": "elevenlabs-sfx", "cost_per_call": 0.001, "quality": 8.0},
         "image": {"provider": "flux", "cost_per_call": 0.004, "quality": 8.7},
     }
     rec = providers.get(task, providers["script"])
-    return {"ok": True, "task": task, "recommendation": rec, "alternatives": list(providers.values())[:3]}
+    return {"ok": True, "task": task, "recommendation": rec, "alternatives": list(providers.values())[:3], "groq_active": groq_active}
 
 
 # ---- Paket A5: Kinetic Subtitles (Kelime Bazlı) ----
