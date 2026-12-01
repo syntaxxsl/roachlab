@@ -4,6 +4,8 @@ import Dashboard from './pages/Dashboard'
 import RadarPage from './pages/Radar'
 import Universe from './pages/Universe'
 import Studio from './pages/Studio'
+import Production from './pages/Production'
+import Growth from './pages/Growth'
 import Media from './pages/Media'
 import Schedule from './pages/Schedule'
 import Analytics from './pages/Analytics'
@@ -37,6 +39,8 @@ function Gate() {
         <Route path="radar" element={<RadarPage />} />
         <Route path="universe" element={<Universe />} />
         <Route path="studio" element={<Studio />} />
+        <Route path="production" element={<Production />} />
+        <Route path="growth" element={<Growth />} />
         <Route path="media" element={<Media />} />
         <Route path="schedule" element={<Schedule />} />
         <Route path="analytics" element={<Analytics />} />

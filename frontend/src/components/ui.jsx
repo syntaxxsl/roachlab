@@ -26,7 +26,7 @@ export function Button({ children, variant = 'primary', size = 'md', icon: Icon,
   return (
     <button
       className={cn(
-        'focus-ring inline-flex select-none items-center justify-center font-semibold transition disabled:cursor-not-allowed disabled:opacity-40',
+        'focus-ring inline-flex select-none items-center justify-center font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 max-lg:min-h-[44px]',
         variants[variant],
         sizes[size],
         className,
@@ -224,7 +224,7 @@ export function Tabs({ tabs, value, onChange, className }) {
             key={tab.value}
             onClick={() => onChange(tab.value)}
             className={cn(
-              'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+              'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition max-lg:min-h-[44px]',
               active ? 'bg-acid/15 text-acid shadow-[inset_0_0_0_1px_rgba(163,230,53,.25)]' : 'text-zinc-500 hover:text-zinc-200',
             )}
           >

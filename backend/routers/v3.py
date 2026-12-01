@@ -73,6 +73,7 @@ async def cover(payload: dict, db: AsyncSession = Depends(get_db)):
 # ---- Paket C17: Auto-Swap B-Variant (simülasyon) ----
 @router.post("/auto-swap")
 async def auto_swap(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="auto-swap", estimated_cost_usd=0.001)
     video_id = payload.get("video_id")
     if not video_id:
         raise HTTPException(400, "video_id gerekli")
@@ -94,6 +95,7 @@ async def dub(payload: dict, db: AsyncSession = Depends(get_db)):
 # ---- Paket C16: Cross-Post (simülasyon) ----
 @router.post("/cross-post")
 async def cross_post(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="cross-post", estimated_cost_usd=0.001)
     video_id = payload.get("video_id")
     platforms = payload.get("platforms") or ["tiktok", "reels", "youtube_shorts"]
     schedule = [
@@ -137,6 +139,7 @@ async def fan_cameo(payload: dict, db: AsyncSession = Depends(get_db)):
 # ---- Paket D19: Blooper vault ----
 @router.post("/bloopers")
 async def create_blooper(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="blooper", estimated_cost_usd=0.001)
     item = Blooper(
         video_id=payload.get("video_id"),
         title=payload.get("title", "Çekim hatası"),
@@ -160,6 +163,7 @@ async def list_bloopers(db: AsyncSession = Depends(get_db)):
 # ---- Paket D20: Merch trigger ----
 @router.post("/merch")
 async def create_merch(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="merch", estimated_cost_usd=0.001)
     item = MerchItem(
         script_id=payload.get("script_id"),
         video_id=payload.get("video_id"),
@@ -177,6 +181,7 @@ async def create_merch(payload: dict, db: AsyncSession = Depends(get_db)):
 # ---- Paket D22: Weekly digest (simülasyon) ----
 @router.post("/weekly-digest")
 async def weekly_digest(db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="weekly-digest", estimated_cost_usd=0.001)
     return {
         "ok": True,
         "summary": "Haftalık izlenme: 1.2M, en iyi kanca: 'Bu bir tuzak mı?', API maliyeti: $4.20, tahmini gelir: $120",
@@ -187,6 +192,7 @@ async def weekly_digest(db: AsyncSession = Depends(get_db)):
 # ---- Paket D21: Lo-Fi stream config (simülasyon) ----
 @router.post("/lofi-stream")
 async def lofi_stream(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="lofi-stream", estimated_cost_usd=0.001)
     return {
         "ok": True,
         "ffmpeg_command": "ffmpeg -re -i loop.mp4 -i ambient.mp3 -c:v libx264 -preset veryfast -b:v 2500k -maxrate 2500k -bufsize 5000k -g 60 -c:a aac -b:a 128k -f flv rtmp://a.rtmp.youtube.com/live2/KEY",
@@ -197,6 +203,7 @@ async def lofi_stream(payload: dict, db: AsyncSession = Depends(get_db)):
 # ---- Paket B10: News-to-Roach ----
 @router.post("/news")
 async def add_news(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="news", estimated_cost_usd=0.001)
     item = NewsItem(headline=payload.get("headline", ""), source=payload.get("source", ""), url=payload.get("url", ""))
     item.adapted_idea = f"Böcek dünyasında: {item.headline[:80]} — mini-dünya komedisine uyarlandı."
     db.add(item)
@@ -230,6 +237,7 @@ async def hijack_news(news_id: int, payload: dict, db: AsyncSession = Depends(ge
 @router.post("/seasonal")
 async def add_seasonal(payload: dict, db: AsyncSession = Depends(get_db)):
     from ..models import SeasonalEvent
+    await guard_service.assert_generation_allowed(db, action="seasonal", estimated_cost_usd=0.001)
     item = SeasonalEvent(name=payload.get("name", ""), event_date=payload.get("event_date", ""), concept=payload.get("concept", ""))
     db.add(item)
     await db.flush()
@@ -244,3 +252,82 @@ async def list_seasonal(db: AsyncSession = Depends(get_db)):
     from ..models import SeasonalEvent
     items = list((await db.execute(select(SeasonalEvent).order_by(SeasonalEvent.created_at.desc()))).scalars().all())
     return rows(items)
+
+
+# ---- Paket A2: FFmpeg Audio Mastering / Ducking ----
+@router.post("/audio-master")
+async def audio_master(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="audio-master", estimated_cost_usd=0.001)
+    voice = payload.get("voice_track", "voice.wav")
+    music = payload.get("music_track", "music.wav")
+    duck_db = payload.get("duck_db", -12)
+    target_lufs = payload.get("target_lufs", -14)
+    cmd = (
+        f"ffmpeg -i {voice} -i {music} -filter_complex "
+        f"\"[1:a]volume={duck_db}dB,sidechaincompress=threshold=0.02:ratio=8:attack=5:release=200[music];"
+        f"[0:a][music]amix=inputs=2:duration=first:dropout_transition=2,volume={target_lufs}LUFS[out]\" "
+        f"-map \"[out]\" -c:a aac -b:a 192k mastered.mp4"
+    )
+    return {
+        "ok": True,
+        "ffmpeg_command": cmd,
+        "voice_track": voice,
+        "music_track": music,
+        "duck_db": duck_db,
+        "target_lufs": target_lufs,
+        "note": "Ses ducking + LUFS normalizasyon (sim)",
+    }
+
+
+# ---- Paket A3: Metadata Scrubber ----
+@router.post("/metadata-scrub")
+async def metadata_scrub(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="metadata-scrub", estimated_cost_usd=0.0005)
+    title = payload.get("title", "")
+    tags = payload.get("tags", [])
+    scrubbed_title = title.replace("AI", "").replace("ai", "").strip() or title
+    scrubbed_tags = [t for t in tags if "ai" not in str(t).lower()]
+    return {
+        "ok": True,
+        "original_title": title,
+        "scrubbed_title": scrubbed_title,
+        "original_tags": tags,
+        "scrubbed_tags": scrubbed_tags,
+        "removed_fields": ["xmp:CreatorTool", "exif:Software", "tiktok:ai_generated"],
+        "note": "AI izleri ve meta veri temizlendi (sim)",
+    }
+
+
+# ---- Paket A4: Smart Cost Router ----
+@router.post("/cost-route")
+async def cost_route(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="cost-route", estimated_cost_usd=0.0001)
+    task = payload.get("task", "script")
+    providers = {
+        "script": {"provider": "gpt-4o-mini", "cost_per_call": 0.0003, "quality": 8.2},
+        "tts": {"provider": "elevenlabs", "cost_per_call": 0.012, "quality": 9.1},
+        "video": {"provider": "runway", "cost_per_call": 0.06, "quality": 8.5},
+        "sfx": {"provider": "elevenlabs-sfx", "cost_per_call": 0.001, "quality": 8.0},
+        "image": {"provider": "flux", "cost_per_call": 0.004, "quality": 8.7},
+    }
+    rec = providers.get(task, providers["script"])
+    return {"ok": True, "task": task, "recommendation": rec, "alternatives": list(providers.values())[:3]}
+
+
+# ---- Paket A5: Kinetic Subtitles (Kelime Bazlı) ----
+@router.post("/kinetic-subtitles")
+async def kinetic_subtitles(payload: dict, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="kinetic-subtitles", estimated_cost_usd=0.001)
+    text = payload.get("text", "")
+    words = text.split()
+    timing = []
+    cursor = 0.0
+    for i, w in enumerate(words):
+        dur = max(0.18, min(0.45, len(w) * 0.06))
+        timing.append({"word": w, "start": round(cursor, 2), "end": round(cursor + dur, 2), "emphasis": i % 5 == 0})
+        cursor += dur + 0.04
+    return {"ok": True, "word_count": len(words), "total_sec": round(cursor, 2), "timing": timing}
+
+
+# ---- Paket B4: Smart Cost Router alias for UI ----
+# (already covered by /cost-route)

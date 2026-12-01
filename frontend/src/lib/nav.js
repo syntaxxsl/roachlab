@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, Radar, Orbit, Clapperboard, Film, Columns3, LineChart, Settings,
+  LayoutDashboard, Radar, Orbit, Clapperboard, Film, Columns3, LineChart, Settings, Wand2, Trophy,
 } from 'lucide-react'
 
 export const NAV_SECTIONS = [
@@ -10,6 +10,8 @@ export const NAV_SECTIONS = [
       { to: '/radar', label: 'Radar & Trend', icon: Radar, description: 'Trend hijack ve kalıp dönüşümü' },
       { to: '/universe', label: 'Evren & Kalıp', icon: Orbit, description: 'Karakter, mekan, seri, lore' },
       { to: '/studio', label: 'Pro Stüdyo', icon: Clapperboard, description: 'Storyboard, eleştirmen, safe-zone' },
+      { to: '/production', label: 'Üretim Modülleri', icon: Wand2, description: 'Asset vault, mastering, SFX, swipe test' },
+      { to: '/growth', label: 'Büyüme & Gelir', icon: Trophy, description: 'Story arc, news, seasonal, merch, digest' },
     ],
   },
   {
@@ -33,6 +35,8 @@ export const PAGE_TITLES = {
   '/radar': { title: 'Radar & Trend Hijack', subtitle: 'Yükselen trendleri böcek dünyasına çevir' },
   '/universe': { title: 'Evren & Kalıp Kasası', subtitle: 'Mizah mekanikleri, karakterler, mekanlar ve hafıza' },
   '/studio': { title: 'Pro Senaryo & Storyboard', subtitle: 'Kare kare kurgu, eleştirmen onayı ve 9:16 önizleme' },
+  '/production': { title: 'Üretim & Stüdyo Modülleri', subtitle: 'Asset vault, FFmpeg mastering, SFX, swipe test' },
+  '/growth': { title: 'Büyüme & Topluluk & Gelir', subtitle: 'Story arc, news hijack, seasonal, merch, digest' },
   '/media': { title: 'Medya & Derleme Stüdyosu', subtitle: 'Render kuyruğu, yedek havuz ve Creator Rewards derlemeleri' },
   '/schedule': { title: 'Üretim Hattı & Takvim', subtitle: 'Kanban, yayın slotları ve dayanıklı retry yönetimi' },
   '/analytics': { title: 'Algoritma & Öğrenme Motoru', subtitle: 'Tutunma, momentum, yorum madenciliği ve ROI' },
