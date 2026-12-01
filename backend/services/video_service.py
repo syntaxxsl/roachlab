@@ -10,6 +10,7 @@ from sqlalchemy import select
 from ..config import settings
 from ..database import SessionLocal
 from ..models import Script, Video
+from . import guard_service
 from .event_bus import bus
 
 RENDER_STEPS = [
@@ -48,6 +49,13 @@ async def _set_progress(video_id: int, pct: float, note: str) -> None:
 async def render_video(video_id: int) -> None:
     """Arka planda çalışır; her adımda DB + SSE günceller. Hata olsa bile failed işaretler."""
     try:
+        if guard_service.kill_switch_cached():
+            async with SessionLocal() as db:
+                video = await db.get(Video, video_id)
+                if video and video.production_status != "published":
+                    video.production_status = "paused"
+                    await db.commit()
+            return
         async with SessionLocal() as db:
             video = await db.get(Video, video_id)
             if not video:
@@ -60,6 +68,25 @@ async def render_video(video_id: int) -> None:
         await bus.publish("render.start", {"video_id": video_id, "title": title})
         for pct, note in RENDER_STEPS:
             await asyncio.sleep(random.uniform(0.35, 0.75))
+            if guard_service.kill_switch_cached():
+                async with SessionLocal() as db:
+                    paused = await db.get(Video, video_id)
+                    if paused:
+                        paused.production_status = "paused"
+                        await db.commit()
+                        paused_pct = paused.render_progress_pct
+                    else:
+                        paused_pct = pct
+                await bus.publish(
+                    "render.progress",
+                    {
+                        "video_id": video_id,
+                        "title": title,
+                        "progress": paused_pct,
+                        "note": "Acil durdurma — render duraklatıldı",
+                    },
+                )
+                return
             await _set_progress(video_id, float(pct), note)
         async with SessionLocal() as db:
             video = await db.get(Video, video_id)

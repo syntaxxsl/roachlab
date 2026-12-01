@@ -27,7 +27,14 @@ from ..schemas import (
     HookVariantsRequest,
     ScriptUpdate,
 )
-from ..services import compliance_service, critic_service, llm_service, studio_service, video_service
+from ..services import (
+    compliance_service,
+    critic_service,
+    guard_service,
+    llm_service,
+    studio_service,
+    video_service,
+)
 from ..services.audit import log_action
 from ..services.event_bus import bus
 from .common import row, rows
@@ -144,6 +151,9 @@ async def get_script(script_id: int, db: AsyncSession = Depends(get_db)):
 
 @router.post("/generate")
 async def generate(payload: GenerateScriptRequest, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(
+        db, action="senaryo üretimi", estimated_cost_usd=guard_service.SCRIPT_COST_USD
+    )
     script = await studio_service.generate_script(
         db,
         channel_id=payload.channel_id,
@@ -159,6 +169,12 @@ async def generate(payload: GenerateScriptRequest, db: AsyncSession = Depends(ge
 
 @router.post("/batch")
 async def batch(payload: BatchGenerateRequest, db: AsyncSession = Depends(get_db)):
+    count = max(1, min(30, payload.count))
+    await guard_service.assert_generation_allowed(
+        db,
+        action="toplu üretim",
+        estimated_cost_usd=count * (guard_service.SCRIPT_COST_USD + video_service.estimate_cost(14)),
+    )
     result = await studio_service.batch_generate(
         db,
         channel_id=payload.channel_id,
@@ -219,6 +235,7 @@ async def critique_script(script_id: int, auto_revise: bool = True, db: AsyncSes
 
 @router.post("/{script_id}/hooks")
 async def sharpen(script_id: int, payload: HookVariantsRequest | None = None, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="kanca üretimi", estimated_cost_usd=0.001)
     script = await db.get(Script, script_id)
     if not script:
         raise HTTPException(404, "Senaryo bulunamadı")
@@ -292,6 +309,11 @@ async def produce(
     script = await db.get(Script, script_id)
     if not script:
         raise HTTPException(404, "Senaryo bulunamadı")
+    await guard_service.assert_generation_allowed(
+        db,
+        action="render" if render else "üretim",
+        estimated_cost_usd=video_service.estimate_cost(script.target_duration_sec or 14) if render else 0.0,
+    )
     video = (
         await db.execute(select(Video).where(Video.script_id == script.id).order_by(Video.id.desc()))
     ).scalars().first()

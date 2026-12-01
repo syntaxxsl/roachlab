@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..models import RadarItem
 from ..schemas import RadarHijackRequest, RadarItemCreate
-from ..services import radar_service, studio_service
+from ..services import guard_service, radar_service, studio_service
 from ..services.audit import log_action
 from ..services.event_bus import bus
 from .common import row, rows
@@ -54,6 +54,9 @@ async def adapt(item_id: int, payload: RadarHijackRequest, db: AsyncSession = De
     item = await db.get(RadarItem, item_id)
     if not item:
         raise HTTPException(404, "Radar kaydı bulunamadı")
+    await guard_service.assert_generation_allowed(
+        db, action="radar uyarlaması", estimated_cost_usd=guard_service.SCRIPT_COST_USD
+    )
     idea = radar_service.adapt_idea(item)
     script = await studio_service.generate_script(
         db,

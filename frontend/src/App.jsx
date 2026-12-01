@@ -8,8 +8,26 @@ import Media from './pages/Media'
 import Schedule from './pages/Schedule'
 import Analytics from './pages/Analytics'
 import Settings from './pages/Settings'
+import Login from './pages/Login'
+import { AuthProvider, useAuth } from './lib/auth'
 
-export default function App() {
+function BootSplash() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-acid/25 bg-acid/10 shadow-glow">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-acid" />
+      </div>
+      <p className="mono text-[9.5px] font-semibold tracking-[0.28em] text-acid/70">GÜVENLİ OTURUM DOĞRULANIYOR</p>
+    </div>
+  )
+}
+
+function Gate() {
+  const { status } = useAuth()
+
+  if (status === 'checking') return <BootSplash />
+  if (status === 'signed-out') return <Login />
+
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -24,5 +42,13 @@ export default function App() {
         <Route path="*" element={<Dashboard />} />
       </Route>
     </Routes>
+  )
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
   )
 }

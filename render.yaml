@@ -25,6 +25,13 @@ services:
         value: /var/data/roachlab.db
       - key: TZ
         value: Europe/Istanbul
+      # Güvenlik kalkanı — panel girişi
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_TTL_HOURS
+        value: "12"
       # Gerçek API'ler için değerleri Render panelinden girin.
       - key: OPENAI_API_KEY
         sync: false

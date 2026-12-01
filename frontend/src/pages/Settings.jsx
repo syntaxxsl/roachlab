@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangle, Bot, Check, Database, Eye, EyeOff, HardDrive, KeyRound, Pencil, Plus,
-  Radio, RefreshCw, Save, Send, Server, Settings2, ShieldCheck, Sparkles, Trash2, Users,
-  Video, Volume2, Wand2, History, Activity,
+  AlertTriangle, Bot, Check, Database, Download, Eye, EyeOff, HardDrive, KeyRound, LogOut, Pencil,
+  Plus, Power, Radio, RefreshCw, Save, Send, Server, Settings2, ShieldAlert, ShieldCheck, Sparkles,
+  Trash2, Users, Video, Volume2, Wallet, Wand2, History, Activity,
 } from 'lucide-react'
 import { useChannel } from '../components/ChannelContext'
-import { useApi, useApiMutation } from '../lib/api'
+import { downloadFile, useApi, useApiMutation } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import { toast } from '../lib/toast'
 import {
   Badge, Button, EmptyState, Field, Modal, PageSkeleton, Panel, SectionHeader, Stat,
   StatLine, Tabs, Toggle, cn,
@@ -16,6 +18,7 @@ const TABS = [
   { value: 'channels', label: 'Kanallar', icon: Users },
   { value: 'keys', label: 'API Köprüleri', icon: KeyRound },
   { value: 'system', label: 'Sistem', icon: Settings2 },
+  { value: 'security', label: 'Güvenlik', icon: ShieldCheck },
   { value: 'audit', label: 'Audit Log', icon: History },
 ]
 
@@ -58,8 +61,12 @@ const newChannel = () => ({ name: '', language: 'tr', platform: 'tiktok', handle
 
 export default function Settings() {
   const { channelId } = useChannel()
+  const { session, signOut } = useAuth()
   const mutation = useApiMutation()
   const { data, isLoading } = useApi('/api/settings', { refetchInterval: 30000 })
+  const { data: guard, refetch: refetchGuard } = useApi('/api/guard/status', { refetchInterval: 15000 })
+  const [budgetInput, setBudgetInput] = useState('5.00')
+  const [backingUp, setBackingUp] = useState(false)
   const [tab, setTab] = useState('channels')
   const [values, setValues] = useState({})
   const [revealed, setRevealed] = useState({})
@@ -72,6 +79,12 @@ export default function Settings() {
     if (!data?.settings) return
     setValues(Object.fromEntries(data.settings.map((s) => [s.key, s.is_secret && s.has_value ? '••••••••' : s.value || ''])))
   }, [data])
+
+  useEffect(() => {
+    const budget = guard?.budget
+    if (!budget) return
+    setBudgetInput(budget.unlimited ? '0' : String(budget.cap_usd ?? 5))
+  }, [guard?.budget?.cap_usd, guard?.budget?.unlimited])
 
   const groupedSettings = useMemo(() => {
     const map = Object.fromEntries((data?.settings || []).map((s) => [s.key, s]))
@@ -103,6 +116,41 @@ export default function Settings() {
   const removeChannel = (channel) => {
     if (!window.confirm(`"${channel.name}" kanalı silinsin mi? Bağlı videolar da silinir.`)) return
     mutation.mutate({ method: 'DELETE', path: `/api/channels/${channel.id}`, successMessage: 'Kanal silindi' })
+  }
+
+  const toggleKill = (next) => {
+    mutation.mutate(
+      {
+        path: '/api/guard/kill-switch',
+        body: { active: next },
+        successMessage: next ? 'ACİL DURDURMA AKTİF — hat donduruldu' : 'Acil durdurma kaldırıldı',
+      },
+      { onSuccess: () => refetchGuard() },
+    )
+  }
+
+  const saveBudget = () => {
+    mutation.mutate(
+      {
+        method: 'PUT',
+        path: '/api/guard/budget',
+        body: { daily_budget_cap_usd: Math.max(0, Number(budgetInput) || 0) },
+        successMessage: 'Günlük harcama limiti güncellendi',
+      },
+      { onSuccess: () => refetchGuard() },
+    )
+  }
+
+  const downloadBackup = async () => {
+    setBackingUp(true)
+    try {
+      const { filename } = await downloadFile('/api/settings/backup', 'roachlab-backup.db')
+      toast(`Veritabanı yedeği indirildi: ${filename}`, 'success')
+    } catch (error) {
+      toast(error.message || 'Yedek indirilemedi', 'error')
+    } finally {
+      setBackingUp(false)
+    }
   }
 
   const seed = (mode) => {
@@ -310,6 +358,127 @@ export default function Settings() {
               <p className="mt-1 text-[10px] leading-relaxed text-zinc-400">
                 3 kez başarısız olan yayınlar (1dk → 5dk → 15dk backoff) izole edilir ve Üretim Hattı'ndan tek tıkla yeniden denenebilir.
               </p>
+            </div>
+          </Panel>
+        </div>
+      )}
+
+      {tab === 'security' && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Panel
+            className={cn(
+              'p-4 lg:col-span-2',
+              guard?.kill_switch_active ? 'border-crimson/45 bg-crimson/[0.06]' : '',
+            )}
+          >
+            <SectionHeader
+              title="Acil Durdurma (Kill Switch)"
+              subtitle="Tek tıkla tüm otomatik TikTok paylaşımını, APScheduler işlerini ve yeni LLM/TTS/Video üretimlerini durdurur"
+              icon={ShieldAlert}
+              actions={
+                <Badge tone={guard?.kill_switch_active ? 'red' : 'lime'} dot>
+                  {guard?.kill_switch_active ? 'DURDURULDU' : 'hat açık'}
+                </Badge>
+              }
+            />
+            <div className="mt-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+              <Toggle
+                checked={Boolean(guard?.kill_switch_active)}
+                onChange={toggleKill}
+                disabled={mutation.isPending || !guard}
+                label="Acil durdurmayı etkinleştir"
+                description="Kuyrukta bekleyen yayınlar silinmez; yalnızca askıya alınır. Devre dışı bırakınca hat kaldığı yerden devam eder."
+              />
+            </div>
+            {guard?.kill_switch_active && (
+              <p className="mt-2.5 flex items-start gap-1.5 rounded-xl border border-crimson/30 bg-crimson/[0.1] px-3 py-2 text-[10.5px] leading-relaxed text-[#FCA5A5]">
+                <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                Hat donduruldu. Yeni render, senaryo ve toplu üretim istekleri 423 ile reddediliyor.
+              </p>
+            )}
+          </Panel>
+
+          <Panel className="p-4">
+            <SectionHeader title="Günlük Harcama Limiti" subtitle="Tahmini üretim maliyeti limiti aşarsa yeni üretim engellenir" icon={Wallet} />
+            <div className="mt-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+              <div className="flex items-end justify-between gap-2">
+                <div>
+                  <p className="label-xs">Bugünkü tahmini maliyet</p>
+                  <p className="mono mt-1 text-xl font-bold text-zinc-100">
+                    ${Number(guard?.budget?.spent_usd || 0).toFixed(2)}
+                    <span className="ml-1 text-[11px] font-medium text-zinc-500">
+                      / {guard?.budget?.unlimited ? 'sınırsız' : `$${Number(guard?.budget?.cap_usd || 0).toFixed(2)}`}
+                    </span>
+                  </p>
+                </div>
+                <Badge tone={guard?.budget?.exceeded ? 'red' : 'lime'} dot>
+                  {guard?.budget?.exceeded ? 'limit aşıldı' : `${Number(guard?.budget?.percent || 0).toFixed(0)}%`}
+                </Badge>
+              </div>
+              <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                <div
+                  className={cn('h-full rounded-full transition-all', guard?.budget?.exceeded ? 'bg-crimson' : 'bg-acid')}
+                  style={{ width: `${Math.min(100, Number(guard?.budget?.percent || 0))}%` }}
+                />
+              </div>
+              <p className="mt-2 text-[9.5px] text-zinc-500">
+                {fmtInt(guard?.budget?.videos_today || 0)} video · {fmtInt(guard?.budget?.scripts_today || 0)} senaryo bugün
+              </p>
+            </div>
+            <div className="mt-3 flex items-end gap-2">
+              <Field label="Günlük limit (USD)" hint="0 girildiğinde limit devre dışı kalır." className="flex-1">
+                <input
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={budgetInput}
+                  onChange={(e) => setBudgetInput(e.target.value)}
+                  className="input mono text-xs"
+                />
+              </Field>
+              <Button size="sm" icon={Save} onClick={saveBudget} loading={mutation.isPending}>Kaydet</Button>
+            </div>
+          </Panel>
+
+          <Panel className="p-4">
+            <SectionHeader title="Veritabanı Yedeği" subtitle="WAL dahil tutarlı anlık görüntü — tek dosya .db" icon={Database} />
+            <div className="mt-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+              <StatLine label="Motor" value={data.database.engine} />
+              <StatLine label="Boyut" value={data.database.size_bytes ? `${(data.database.size_bytes / 1024).toFixed(0)} KB` : '—'} />
+              <StatLine label="Dosya" value={data.database.path ? data.database.path.split('/').slice(-1)[0] : 'postgresql'} />
+            </div>
+            <Button size="sm" variant="secondary" icon={Download} className="mt-3 w-full" onClick={downloadBackup} loading={backingUp}>
+              Veritabanı Yedeği İndir
+            </Button>
+            <p className="mt-2 text-[9.5px] leading-relaxed text-zinc-500">
+              Yedek, sunucudaki aktif SQLite dosyasından <span className="mono">VACUUM INTO</span> ile alınır; üretim durmaz.
+            </p>
+          </Panel>
+
+          <Panel className="p-4 lg:col-span-2">
+            <SectionHeader title="Operatör Oturumu" subtitle="JWT · HS256 · tek kullanıcı" icon={ShieldCheck} />
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+                <p className="label-xs">Kullanıcı</p>
+                <p className="mono mt-1 text-[12px] font-semibold text-zinc-100">{session?.subject || 'operator'}</p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+                <p className="label-xs">Oturum bitişi</p>
+                <p className="mono mt-1 text-[12px] font-semibold text-zinc-100">
+                  {session?.expires_at ? fmtDateTime(session.expires_at) : '—'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+                <p className="label-xs">Korunan uçlar</p>
+                <p className="mono mt-1 text-[12px] font-semibold text-acid">tüm /api/* + SSE</p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="danger" icon={LogOut} onClick={signOut}>Çıkış Yap</Button>
+              <span className="text-[9.5px] leading-relaxed text-zinc-500">
+                Parola <span className="mono text-zinc-400">ADMIN_PASSWORD</span>, imza anahtarı{' '}
+                <span className="mono text-zinc-400">JWT_SECRET</span> ortam değişkenlerinden okunur.
+              </span>
             </div>
           </Panel>
         </div>

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..models import Channel, ScheduleQueueItem, Script, Video
 from ..schemas import ScheduleCreate, ScheduleUpdate
-from ..services import llm_service, scheduler_service, tiktok_service, telegram_service
+from ..services import guard_service, llm_service, scheduler_service, tiktok_service, telegram_service
 from ..services.audit import log_action
 from ..services.event_bus import bus
 from ..services.studio_service import SLOT_TIMES, next_slot_dates
@@ -203,6 +203,7 @@ async def change_hook(item_id: int, db: AsyncSession = Depends(get_db)):
     script = await db.get(Script, video.script_id) if video and video.script_id else None
     if not script:
         raise HTTPException(404, "Videoya bağlı senaryo bulunamadı")
+    await guard_service.assert_generation_allowed(db, action="kanca üretimi", estimated_cost_usd=0.001)
     hooks = await llm_service.sharpen_hooks({"pattern_slug": "ton_kirilmasi"}, script.hook_0_2s, 3)
     if hooks:
         hook = hooks[0]["hook"]

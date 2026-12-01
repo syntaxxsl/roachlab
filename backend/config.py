@@ -5,6 +5,7 @@ Tüm ayarlar ortam değişkenlerinden okunur. .env dosyası varsa otomatik yükl
 from __future__ import annotations
 
 import os
+import secrets
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,6 +22,42 @@ def _bool(value: str | None, default: bool = False) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _resolve_jwt_secret() -> str:
+    """JWT_SECRET verilmişse onu, yoksa kalıcı rastgele bir anahtar üretir.
+
+    Anahtar veritabanı klasöründe (Render'da /var/data) 0600 izinle saklanır;
+    böylece yeniden başlatmalarda oturumlar geçerli kalır. Klasör yazılamıyorsa
+    süreç ömrü boyunca geçerli rastgele anahtara düşer.
+    """
+    env_secret = os.getenv("JWT_SECRET", "").strip()
+    if len(env_secret) >= 16:
+        return env_secret
+
+    sqlite_hint = os.getenv("SQLITE_PATH", "").strip() or os.getenv("DB_PATH", "").strip()
+    candidates: list[Path] = []
+    if sqlite_hint:
+        candidates.append(Path(sqlite_hint).expanduser().parent / ".jwt_secret")
+    candidates.append(ROOT_DIR / "data" / ".jwt_secret")
+
+    for path in candidates:
+        try:
+            if path.exists():
+                stored = path.read_text(encoding="utf-8").strip()
+                if len(stored) >= 32:
+                    return stored
+            path.parent.mkdir(parents=True, exist_ok=True)
+            generated = secrets.token_urlsafe(48)
+            path.write_text(generated, encoding="utf-8")
+            try:
+                path.chmod(0o600)
+            except OSError:
+                pass
+            return generated
+        except OSError:
+            continue
+    return secrets.token_urlsafe(48)
 
 
 class Settings:
@@ -50,6 +87,11 @@ class Settings:
     tiktok_open_id: str = os.getenv("TIKTOK_OPEN_ID", "").strip()
     telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     telegram_chat_id: str = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+
+    # Güvenlik — tek kullanıcılı panel girişi
+    admin_password: str = os.getenv("ADMIN_PASSWORD", "").strip() or "roachlab2026"
+    jwt_secret: str = _resolve_jwt_secret()
+    token_ttl_hours: int = int(os.getenv("JWT_TTL_HOURS", "") or 12)
 
     cors_origins: list[str] = [
         o.strip()

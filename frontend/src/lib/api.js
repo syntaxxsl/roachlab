@@ -1,32 +1,75 @@
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from './toast'
+import { clearToken, getToken, notifyUnauthorized } from './token'
 
 const BASE = '/api'
 
+function authHeaders(extra = {}) {
+  const headers = { ...extra }
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+  return headers
+}
+
+async function readError(res) {
+  let detail = `HTTP ${res.status}`
+  try {
+    const data = await res.json()
+    detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data)
+  } catch {
+    /* gövde yok */
+  }
+  return detail
+}
+
 export async function api(path, { method = 'GET', body, signal } = {}) {
   const url = path.startsWith('/api') ? path : `${BASE}${path}`
-  const headers = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const headers = authHeaders(body !== undefined ? { 'Content-Type': 'application/json' } : {})
   const res = await fetch(url, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal,
   })
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`
-    try {
-      const data = await res.json()
-      detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data)
-    } catch {
-      /* gövde yok */
+  if (res.status === 401) {
+    // Token süresi dolmuş veya geçersiz → kilit ekranına dön.
+    if (!path.includes('/auth/login')) {
+      clearToken()
+      notifyUnauthorized()
     }
-    throw new Error(detail)
+    throw new Error(await readError(res))
+  }
+  if (!res.ok) {
+    throw new Error(await readError(res))
   }
   if (res.status === 204) return null
   const type = res.headers.get('content-type') || ''
   return type.includes('application/json') ? res.json() : res.text()
+}
+
+export async function downloadFile(path, fallbackName = 'roachlab-yedek.db') {
+  const url = path.startsWith('/api') ? path : `${BASE}${path}`
+  const res = await fetch(url, { headers: authHeaders() })
+  if (res.status === 401) {
+    clearToken()
+    notifyUnauthorized()
+    throw new Error('Oturum süresi doldu. Lütfen tekrar giriş yapın.')
+  }
+  if (!res.ok) throw new Error(await readError(res))
+  const blob = await res.blob()
+  const disposition = res.headers.get('content-disposition') || ''
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  const filename = match ? match[1].trim() : fallbackName
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
+  return { filename, bytes: blob.size }
 }
 
 export function useApi(path, options = {}) {
@@ -62,7 +105,8 @@ export function useLiveEvents(onEvent) {
     let retry
     let stopped = false
     const connect = () => {
-      source = new EventSource('/api/events')
+      const token = getToken()
+      source = new EventSource(`/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`)
       const names = [
         'render.start', 'render.progress', 'render.complete', 'render.failed',
         'compilation.start', 'compilation.complete', 'generation.start', 'generation.script',
@@ -73,6 +117,7 @@ export function useLiveEvents(onEvent) {
         'seed.completed', 'telegram.sent', 'schedule.created', 'schedule.updated', 'schedule.cancelled',
         'schedule.backup', 'video.render_queued', 'video.updated', 'comment.created', 'winner.created',
         'settings.updated', 'lore.created', 'pattern.updated', 'channel.created', 'channel.updated',
+        'guard.kill_switch', 'guard.budget',
         'channel.deleted', 'scheduler.error', 'metrics.error', 'server.ready',
       ]
       names.forEach((name) => {

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, Bell, ChevronDown, Command, Menu, Radio, Search, Sparkles, X, Zap, LayoutGrid,
+  Activity, AlertTriangle, Bell, ChevronDown, Command, LogOut, Menu, Power, Radio, Search, ShieldAlert,
+  Sparkles, X, Zap, LayoutGrid,
 } from 'lucide-react'
 import { ChannelProvider, useChannel } from './ChannelContext'
-import { useLiveEvents } from '../lib/api'
+import { useApi, useApiMutation, useLiveEvents } from '../lib/api'
+import { useAuth } from '../lib/auth'
 import { NAV_ITEMS, NAV_SECTIONS, PAGE_TITLES } from '../lib/nav'
 import { Badge, Button, cn } from './ui'
 import CommandPalette from './CommandPalette'
@@ -206,6 +208,11 @@ function MobileDock() {
 function Shell() {
   const location = useLocation()
   const qc = useQueryClient()
+  const { signOut } = useAuth()
+  const guardMutation = useApiMutation()
+  const { data: guard } = useApi('/api/guard/status', { refetchInterval: 20000 })
+  const killActive = Boolean(guard?.kill_switch_active)
+  const budgetExceeded = Boolean(guard?.budget?.exceeded)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [events, setEvents] = useState([])
@@ -281,6 +288,37 @@ function Shell() {
           </button>
 
           <button
+            onClick={() =>
+              guardMutation.mutate({
+                path: '/api/guard/kill-switch',
+                body: { active: !killActive },
+                successMessage: killActive ? 'Acil durdurma kaldırıldı — hat yeniden açık' : 'ACİL DURDURMA AKTİF — tüm otomatik üretim ve paylaşım durdu',
+              })
+            }
+            title={killActive ? 'Acil durdurmayı kaldır' : 'Tüm otomatik üretimi ve TikTok paylaşımını durdur'}
+            aria-pressed={killActive}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[10.5px] font-semibold transition sm:px-2.5 sm:text-[11px]',
+              killActive
+                ? 'border-crimson/60 bg-crimson/25 text-[#FCA5A5] shadow-[0_0_24px_-8px_rgba(239,68,68,.8)]'
+                : 'border-crimson/30 bg-crimson/10 text-[#FCA5A5] hover:bg-crimson/20',
+            )}
+          >
+            <Power size={13} />
+            <span className="hidden sm:inline">{killActive ? 'Durduruldu' : 'Acil Durdur'}</span>
+            {killActive && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-crimson" />}
+          </button>
+
+          {budgetExceeded && (
+            <span
+              title={`Günlük harcama limiti aşıldı: $${Number(guard?.budget?.spent_usd || 0).toFixed(2)} / $${Number(guard?.budget?.cap_usd || 0).toFixed(2)}`}
+              className="hidden items-center gap-1 rounded-lg border border-amber/35 bg-amber/10 px-2 py-1.5 text-[9.5px] font-semibold text-amber md:flex"
+            >
+              <AlertTriangle size={11} /> Limit aşıldı
+            </span>
+          )}
+
+          <button
             onClick={() => setDrawerOpen(true)}
             className="relative rounded-lg border border-white/10 bg-white/[0.035] p-2 text-zinc-400 transition hover:text-zinc-100"
             aria-label="Canlı aktivite"
@@ -296,11 +334,28 @@ function Shell() {
               <p className="mt-0.5 text-[8px] text-zinc-500">Pro Plan</p>
             </div>
           </div>
+
+          <button
+            onClick={signOut}
+            className="rounded-lg border border-white/10 bg-white/[0.035] p-2 text-zinc-400 transition hover:border-crimson/30 hover:text-[#FCA5A5]"
+            aria-label="Çıkış yap"
+            title="Çıkış Yap"
+          >
+            <LogOut size={15} />
+          </button>
         </div>
         <div className="flex items-center gap-2 border-t border-white/[0.04] px-4 py-1.5 lg:hidden">
           <Badge tone="lime" dot>Canlı</Badge>
           <span className="truncate text-[10px] text-zinc-600">{page.subtitle}</span>
         </div>
+        {killActive && (
+          <div className="flex items-center gap-2 border-t border-crimson/30 bg-crimson/[0.13] px-4 py-1.5 text-[10px] font-semibold text-[#FCA5A5] lg:px-7">
+            <ShieldAlert size={12} className="shrink-0" />
+            <span className="truncate">
+              ACİL DURDURMA AKTİF — TikTok paylaşımı, zamanlayıcı işleri ve yeni üretimler durduruldu. Kaldırmak için kırmızı butona dokunun.
+            </span>
+          </div>
+        )}
       </header>
 
       <main className="safe-bottom mx-auto w-full max-w-[1560px] px-4 py-5 lg:px-7 lg:py-6">

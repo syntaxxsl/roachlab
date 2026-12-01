@@ -10,10 +10,18 @@ from typing import Any
 import httpx
 
 from ..config import settings
+from . import guard_service
 
 
 async def publish_video(video_payload: dict[str, Any]) -> dict[str, Any]:
     """video_payload: title, video_url, privacy_level, duration_sec."""
+    # Son savunma hattı: hangi katman çağırırsa çağırsın kill switch yayını keser.
+    if guard_service.kill_switch_cached():
+        return {
+            "ok": False,
+            "provider": "blocked",
+            "error": "Acil durdurma aktif — TikTok yayını engellendi.",
+        }
     if settings.tiktok_access_token and video_payload.get("video_url", "").startswith("http"):
         try:
             async with httpx.AsyncClient(timeout=45.0) as client:

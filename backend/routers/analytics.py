@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..models import Channel, CommentInsight, Script, TikTokMetric, Video
 from ..schemas import CommentCreate, WinnerMultiplierRequest
-from ..services import scheduler_service, studio_service
+from ..services import guard_service, scheduler_service, studio_service
 from ..services.audit import log_action
 from ..services.event_bus import bus
 from .common import row, rows
@@ -255,6 +255,9 @@ async def winner_multiplier(payload: WinnerMultiplierRequest, db: AsyncSession =
     video = await db.get(Video, payload.video_id)
     if not video:
         raise HTTPException(404, "Video bulunamadı")
+    await guard_service.assert_generation_allowed(
+        db, action="kazanan çoğaltma", estimated_cost_usd=guard_service.SCRIPT_COST_USD
+    )
     try:
         script = await studio_service.create_winner_variant(
             db,

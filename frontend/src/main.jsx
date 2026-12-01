@@ -24,3 +24,12 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     </QueryClientProvider>
   </React.StrictMode>,
 )
+
+// PWA: üretim derlemesinde servis çalışanını kaydet (kurulabilir uygulama).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      /* servis çalışanı yoksa uygulama normal çalışır */
+    })
+  })
+}

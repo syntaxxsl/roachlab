@@ -24,7 +24,7 @@ from ..models import (
     Video,
     utcnow,
 )
-from . import compliance_service, tiktok_service, telegram_service
+from . import compliance_service, guard_service, tiktok_service, telegram_service
 from .audit import log_action
 from .event_bus import bus
 
@@ -60,6 +60,9 @@ async def _next_retry(item: ScheduleQueueItem, db: AsyncSession, error: str) -> 
 
 
 async def publish_item(db: AsyncSession, item: ScheduleQueueItem) -> dict[str, Any]:
+    # Acil durdurma: hiçbir otomatik TikTok yayını yapılmaz, kuyruk dokunulmadan bekler.
+    if guard_service.kill_switch_cached():
+        return {"ok": False, "error": "kill_switch"}
     video = await db.get(Video, item.video_id) if item.video_id else None
     if not video:
         await _next_retry(item, db, "Video bulunamadı (silinmiş olabilir).")
@@ -253,7 +256,19 @@ async def sync_metrics() -> None:
         await bus.publish("metrics.synced", {"videos": updated})
 
 
+async def _guard_blocks_jobs() -> bool:
+    """Kill switch bayrağını tazeler; aktifse zamanlanmış işler durur."""
+    try:
+        async with SessionLocal() as db:
+            return await guard_service.kill_switch_active(db)
+    except Exception as exc:  # pragma: no cover
+        await bus.publish("scheduler.error", {"error": f"kill_switch_check: {exc}"[:300]})
+        return guard_service.kill_switch_cached()
+
+
 async def run_scheduler_tick() -> None:
+    if await _guard_blocks_jobs():
+        return
     try:
         await process_publish_queue()
     except Exception as exc:  # pragma: no cover
@@ -261,6 +276,8 @@ async def run_scheduler_tick() -> None:
 
 
 async def run_metrics_tick() -> None:
+    if await _guard_blocks_jobs():
+        return
     try:
         await sync_metrics()
     except Exception as exc:  # pragma: no cover

@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+.jwt_secret
+data/.jwt_secret
 
 # Veritabanı (WAL dahil)
 *.db

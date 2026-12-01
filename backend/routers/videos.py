@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..models import Channel, Script, TikTokMetric, Video
 from ..schemas import CompilationRequest, VideoUpdate
-from ..services import video_service
+from ..services import guard_service, video_service
 from ..services.audit import log_action
 from ..services.event_bus import bus
 from .common import row, rows
@@ -92,6 +92,9 @@ async def render(video_id: int, db: AsyncSession = Depends(get_db)):
         raise HTTPException(404, "Video bulunamadı")
     if video.production_status == "published":
         raise HTTPException(400, "Yayınlanmış video yeniden render edilemez.")
+    await guard_service.assert_generation_allowed(
+        db, action="render", estimated_cost_usd=video_service.estimate_cost(video.duration_sec)
+    )
     video.production_status = "rendering"
     video.render_progress_pct = 1
     video.estimated_cost_usd = video_service.estimate_cost(video.duration_sec)
@@ -104,6 +107,7 @@ async def render(video_id: int, db: AsyncSession = Depends(get_db)):
 
 @router.post("/compilation")
 async def compilation(payload: CompilationRequest, db: AsyncSession = Depends(get_db)):
+    await guard_service.assert_generation_allowed(db, action="derleme", estimated_cost_usd=0.05)
     try:
         video = await video_service.build_compilation(payload.channel_id, payload.series_id, payload.video_ids)
     except ValueError as exc:

@@ -1,9 +1,15 @@
-"""Sistem ayarları, audit log, seed/reset ve Telegram köprüsü uçları."""
+"""Sistem ayarları, audit log, yedekleme, seed/reset ve Telegram köprüsü uçları."""
 from __future__ import annotations
 
+import shutil
+import sqlite3
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +32,7 @@ from ..models import (
     Video,
 )
 from ..schemas import SeedResetRequest, SettingsUpdate, TelegramTestRequest
-from ..services import scheduler_service, seed_service, telegram_service
+from ..services import guard_service, scheduler_service, seed_service, telegram_service
 from ..services.audit import log_action
 from ..services.event_bus import bus
 from .common import row, rows
@@ -130,8 +136,53 @@ async def update_settings(payload: SettingsUpdate, db: AsyncSession = Depends(ge
         changed.append(key)
     await log_action(db, "settings.update", "settings", None, {"keys": changed})
     await db.commit()
+    # Kill switch buradan da değiştirilebilir; süreç içi bayrağı tazele.
+    if guard_service.KILL_SWITCH_KEY in changed:
+        await guard_service.kill_switch_active(db)
     await bus.publish("settings.updated", {"keys": changed})
     return {"ok": True, "changed": changed}
+
+
+@router.get("/backup")
+async def download_backup(db: AsyncSession = Depends(get_db)):
+    """Aktif SQLite veritabanının tutarlı bir kopyasını .db olarak indirir."""
+    if not settings.is_sqlite:
+        raise HTTPException(400, "Yedekleme yalnızca SQLite veritabanında desteklenir.")
+
+    db_path = Path(settings.resolved_database_url.removeprefix("sqlite+aiosqlite:///"))
+    if not db_path.exists():
+        raise HTTPException(404, "Veritabanı dosyası bulunamadı.")
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    target = Path(tempfile.gettempdir()) / f"roachlab-backup-{stamp}.db"
+    if target.exists():
+        target.unlink()
+    try:
+        # WAL dahil tutarlı anlık görüntü (tek dosya, -wal/-shm gerekmez).
+        source = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            source.execute("VACUUM INTO ?", (str(target),))
+        finally:
+            source.close()
+    except sqlite3.Error:
+        # VACUUM INTO desteklenmezse ham kopyaya düş (yalnızca okuma).
+        shutil.copy2(db_path, target)
+
+    await log_action(
+        db,
+        "settings.backup",
+        "database",
+        None,
+        {"file": target.name, "bytes": target.stat().st_size},
+    )
+    await db.commit()
+
+    return FileResponse(
+        target,
+        media_type="application/vnd.sqlite3",
+        filename=f"roachlab-backup-{stamp}.db",
+        background=BackgroundTask(lambda: target.unlink(missing_ok=True)),
+    )
 
 
 @router.get("/audit")

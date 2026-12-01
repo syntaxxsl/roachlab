@@ -13,21 +13,24 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from fastapi import FastAPI, Request  # noqa: E402
+from fastapi import FastAPI, Request, Response  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
+from backend import pwa_icons  # noqa: E402
 from backend.config import FRONTEND_DIST, settings  # noqa: E402
 from backend.database import SessionLocal, init_db  # noqa: E402
 from backend.routers import (  # noqa: E402
     analytics,
     art,
+    auth,
     channels,
     dashboard,
     events,
+    guard,
     radar,
     schedule,
     scripts,
@@ -35,13 +38,16 @@ from backend.routers import (  # noqa: E402
     universe,
     videos,
 )
-from backend.services import scheduler_service, seed_service  # noqa: E402
+from backend.security import JWTAuthMiddleware  # noqa: E402
+from backend.services import guard_service, scheduler_service, seed_service  # noqa: E402
 from backend.services.event_bus import bus  # noqa: E402
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    async with SessionLocal() as db:
+        await guard_service.ensure_defaults(db)
     if settings.seed_on_start:
         async with SessionLocal() as db:
             result = await seed_service.seed_all(db, force=False)
@@ -60,6 +66,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Kimlik doğrulama en içte çalışır; CORS en dışta kalır (401 yanıtları da CORS başlığı taşır).
+app.add_middleware(JWTAuthMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
@@ -70,6 +78,8 @@ app.add_middleware(
 )
 
 for module in (
+    auth,
+    guard,
     dashboard,
     channels,
     radar,
@@ -96,10 +106,11 @@ async def health():
     return {
         "ok": db_ok,
         "app": settings.app_name,
-        "version": "2.0.0",
+        "version": "2.1.0",
         "environment": settings.app_env,
         "database": "postgresql" if not settings.is_sqlite else "sqlite-wal",
         "simulation_mode": settings.simulation_mode,
+        "auth_required": True,
         "scheduler_running": scheduler_service.scheduler.running,
         "frontend_built": (FRONTEND_DIST / "index.html").exists(),
     }
@@ -128,6 +139,23 @@ async def meta():
 # ---------------------------------------------------------------- statik frontend
 if FRONTEND_DIST.exists() and (FRONTEND_DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+
+@app.get("/icons/{filename}", include_in_schema=False)
+async def pwa_icon(filename: str):
+    """PWA ikonları: depoda ikili dosya tutmadan üretilir (bellekte önbellekli)."""
+    data = pwa_icons.icon_png(filename)
+    if data is not None:
+        return Response(
+            content=data,
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    # Üretilmeyen dosyalar (örn. icon.svg) derleme çıktısından servis edilir.
+    candidate = FRONTEND_DIST / "icons" / Path(filename).name
+    if candidate.is_file():
+        return FileResponse(candidate)
+    return JSONResponse({"detail": "Not Found"}, status_code=404)
 
 
 @app.get("/", include_in_schema=False)

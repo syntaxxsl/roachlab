@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="RoachLab">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="44%" r="62%">
+      <stop offset="0%" stop-color="#A3E635" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#A3E635" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#09090B"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <g stroke="#A3E635" stroke-linecap="round" fill="none">
+    <path d="M232 143 L172 49" stroke-width="12"/>
+    <path d="M280 143 L340 49" stroke-width="12"/>
+    <path d="M163 256 L74 202" stroke-width="11"/>
+    <path d="M156 315 L59 320" stroke-width="11"/>
+    <path d="M164 371 L79 432" stroke-width="11"/>
+    <path d="M349 256 L438 202" stroke-width="11"/>
+    <path d="M356 315 L453 320" stroke-width="11"/>
+    <path d="M348 371 L433 432" stroke-width="11"/>
+  </g>
+  <ellipse cx="256" cy="315" rx="105" ry="115" fill="#A3E635"/>
+  <path d="M253 221 L253 420" stroke="#09090B" stroke-opacity="0.2" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="256" cy="177" r="60" fill="#A3E635"/>
+  <circle cx="228" cy="171" r="16" fill="#09090B"/>
+  <circle cx="284" cy="171" r="16" fill="#09090B"/>
+  <circle cx="232" cy="166" r="5" fill="#F4F4F5"/>
+  <circle cx="288" cy="166" r="5" fill="#F4F4F5"/>
+</svg>
