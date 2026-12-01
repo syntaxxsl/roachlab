@@ -162,4 +162,7 @@ if __name__ == "__main__":
     import uvicorn
 
     print(f"🪳  RoachLab v2 başlıyor → http://{settings.host}:{settings.port}")
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
+    # Tek süreç: SQLite WAL + APScheduler + SSE tek worker'a bağlıdır.
+    # Render WEB_CONCURRENCY=2 verdiğinde uvicorn çoklu worker isteyip
+    # (uygulama nesne olarak verildiği için) süreci sonlandırıyordu.
+    uvicorn.run(app, host=settings.host, port=settings.port, log_level="info", workers=1)
