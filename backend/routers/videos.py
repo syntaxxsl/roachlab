@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile, File
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -122,8 +123,13 @@ async def get_video(video_id: int, db: AsyncSession = Depends(get_db)):
     return {**row(video), "script": row(script) if script else None, "metrics": rows(metrics)}
 
 
+class RenderOptions(BaseModel):
+    kinetic: bool = True
+    sfx: bool = True
+
+
 @router.post("/{video_id}/render")
-async def render(video_id: int, db: AsyncSession = Depends(get_db)):
+async def render(video_id: int, options: RenderOptions | None = None, db: AsyncSession = Depends(get_db)):
     video = await db.get(Video, video_id)
     if not video:
         raise HTTPException(404, "Video bulunamadı")
@@ -137,7 +143,9 @@ async def render(video_id: int, db: AsyncSession = Depends(get_db)):
     video.estimated_cost_usd = video_service.estimate_cost(video.duration_sec)
     await log_action(db, "video.render", "video", video_id, {"title": video.title})
     await db.commit()
-    asyncio.create_task(video_service.render_video(video_id))
+    kinetic = options.kinetic if options else True
+    sfx = options.sfx if options else True
+    asyncio.create_task(video_service.render_video(video_id, kinetic=kinetic, sfx=sfx))
     await bus.publish("video.render_queued", {"video_id": video_id, "title": video.title})
     return {"ok": True, "message": "Render başlatıldı."}
 

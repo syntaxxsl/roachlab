@@ -25,16 +25,52 @@ const TABS = [
 ]
 
 function QuickProductionWizard({ mutation }) {
+  const [videoId, setVideoId] = useState('')
+  const [kinetic, setKinetic] = useState(true)
+  const [sfx, setSfx] = useState(true)
   const handleStart = () => {
+    if (!videoId) {
+      alert('Video ID girin')
+      return
+    }
     mutation.mutate(
-      { path: '/api/v3/quick-production', body: {}, successMessage: 'Hızlı üretim başlatıldı' },
-      { onSuccess: (res) => alert(res?.data?.note) }
+      {
+        method: 'POST',
+        path: `/api/videos/${videoId}/render`,
+        body: { kinetic, sfx },
+        successMessage: 'Render başlatıldı (kinetik + SFX)',
+      },
+      { onSuccess: (res) => alert(res?.data?.message || 'Render başladı') }
     )
   }
   return (
-    <Button icon={Zap} onClick={handleStart} className="mt-4">
-      Hızlı Üretim Başla
-    </Button>
+    <div className="space-y-4">
+      <SectionHeader title="Hızlı Üretim Sihirbazı" subtitle="Senaryo → Prompt → Klip → TTS + Kinetik Altyazı + SFX → MP4" icon={Zap} />
+      <Panel className="p-4 space-y-3">
+        <Field label="Video ID">
+          <input
+            type="number"
+            className="input text-xs"
+            value={videoId}
+            onChange={(e) => setVideoId(e.target.value)}
+            placeholder="Render edilecek video ID"
+          />
+        </Field>
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 text-xs text-zinc-300">
+            <input type="checkbox" checked={kinetic} onChange={(e) => setKinetic(e.target.checked)} />
+            Kinetik Altyazı (Açık)
+          </label>
+          <label className="flex items-center gap-2 text-xs text-zinc-300">
+            <input type="checkbox" checked={sfx} onChange={(e) => setSfx(e.target.checked)} />
+            Otomatik SFX (Açık)
+          </label>
+        </div>
+        <Button icon={Zap} onClick={handleStart} loading={mutation.isPending}>
+          Hızlı Üretim Başla
+        </Button>
+      </Panel>
+    </div>
   )
 }
 

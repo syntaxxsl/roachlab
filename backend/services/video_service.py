@@ -117,15 +117,24 @@ async def _set_progress(video_id: int, pct: float, note: str) -> None:
     )
 
 
-async def _synthesize_tts(text: str, voice_profile_id: str = "") -> Path | None:
-    """edge-tts ile Türkçe MP4 ses dosyası üretir; dosya yolunu döndürür."""
+async def _synthesize_tts(text: str, voice_profile_id: str = "") -> tuple[Path | None, Path | None]:
+    """edge-tts ile Türkçe MP3 ses + .ass altyazı üretir; (ses_yolu, ass_yolu) döndürür."""
     from .tts_service import synthesize, VOICE_DIR
 
-    result = await synthesize(text, voice_profile_id=voice_profile_id)
+    result = await synthesize(text, voice_profile_id=voice_profile_id, generate_ass=True)
+    audio_path: Path | None = None
+    ass_path: Path | None = None
+    digest = None
     if result.get("audio_url") and result.get("provider") != "simulated":
         rel = result["audio_url"].lstrip("/")
-        return VOICE_DIR / rel
-    return None
+        # rel = media/voice/<digest>.mp3 -> dosya VOICE_DIR/<digest>.mp3
+        parts = rel.split("/")
+        if len(parts) >= 2:
+            digest = parts[-1].replace(".mp3", "")
+            audio_path = VOICE_DIR / f"{digest}.mp3"
+    if result.get("ass_url") and digest:
+        ass_path = VOICE_DIR / f"{digest}.ass"
+    return audio_path, ass_path
 
 
 async def _run_ffmpeg(args: list[str]) -> None:
@@ -163,46 +172,69 @@ async def _scale_to_9x16(input_path: Path, output_path: Path) -> None:
     )
 
 
-async def _merge_with_audio(video_path: Path, audio_path: Path | None, output_path: Path) -> None:
-    """Videoyu (ve opsiyonel ses) son MP4'e birleştirir."""
+async def _merge_with_audio(
+    video_path: Path,
+    audio_path: Path | None,
+    output_path: Path,
+    ass_path: Path | None = None,
+    sfx_paths: list[Path] | None = None,
+) -> None:
+    """Videoyu (ve opsiyonel ses) son MP4'e birleştirir.
+
+    - ass_path verilirse FFmpeg `ass=` filtresiyle kinetik altyazı burn-in edilir.
+    - sfx_paths verilirse FFmpeg amix + adelay ile düşük gain'de karıştırılır.
+    """
+    sfx_paths = sfx_paths or []
+    vf_parts: list[str] = []
+    if ass_path and ass_path.exists():
+        # FFmpeg ass filter: yol escape
+        esc = str(ass_path).replace("\\", "\\\\").replace(":", "\\:")
+        vf_parts.append(f"ass={esc}")
+    vf = ",".join(vf_parts) if vf_parts else None
+
+    # SFX inputları hazırla
+    sfx_inputs: list[str] = []
+    for sp in sfx_paths:
+        if sp and sp.exists():
+            sfx_inputs.append(str(sp))
+
     if audio_path and audio_path.exists():
-        await _run_ffmpeg(
-            [
-                "-y",
-                "-i",
-                str(video_path),
-                "-i",
-                str(audio_path),
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "128k",
-                "-movflags",
-                "+faststart",
-                "-shortest",
-                str(output_path),
-            ]
-        )
+        cmd: list[str] = ["-y", "-i", str(video_path), "-i", str(audio_path)]
+        for sp in sfx_inputs:
+            cmd += ["-i", sp]
+        # video filter
+        if vf:
+            cmd += ["-vf", vf]
+        cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p"]
+        # ses: TTS + SFX amix
+        if sfx_inputs:
+            # TTS (input 1) + SFX (input 2..) → amix
+            inputs_idx = list(range(1, 1 + 1 + len(sfx_inputs)))
+            filter_complex = (
+                f"[1:a]volume=1.0[tts];"
+                + "".join(f"[{i}:a]volume=0.25,adelay=0|0[s{i}];" for i in range(2, 2 + len(sfx_inputs)))
+                + f"[tts]" + "".join(f"[s{i}]" for i in range(2, 2 + len(sfx_inputs))) + f"amix=inputs={1 + len(sfx_inputs)}:duration=first:dropout_transition=2[aout]"
+            )
+            cmd += ["-filter_complex", filter_complex, "-map", "0:v", "-map", "[aout]"]
+        else:
+            cmd += ["-map", "0:v", "-map", "1:a"]
+        cmd += [
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+            str(output_path),
+        ]
+        await _run_ffmpeg(cmd)
     else:
-        await _run_ffmpeg(
-            [
-                "-y",
-                "-i",
-                str(video_path),
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                "-an",
-                str(output_path),
-            ]
-        )
+        cmd = ["-y", "-i", str(video_path)]
+        if vf:
+            cmd += ["-vf", vf]
+        cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(output_path)]
+        await _run_ffmpeg(cmd)
 
 
 async def _compile_clips(clips: list[Path], output_path: Path) -> None:
@@ -237,8 +269,12 @@ async def _compile_clips(clips: list[Path], output_path: Path) -> None:
             pass
 
 
-async def render_video(video_id: int) -> None:
-    """Arka planda çalışır; gerçek FFmpeg ile 9:16 MP4 üretir. DB + SSE günceller."""
+async def render_video(video_id: int, kinetic: bool = True, sfx: bool = True) -> None:
+    """Arka planda çalışır; gerçek FFmpeg ile 9:16 MP4 üretir. DB + SSE günceller.
+
+    kinetic: Kinetik .ass altyazı burn-in.
+    sfx: Otomatik SFX katmanı (amix).
+    """
     try:
         if guard_service.kill_switch_cached():
             async with SessionLocal() as db:
@@ -287,11 +323,14 @@ async def render_video(video_id: int) -> None:
 
         await _set_progress(video_id, 10, "Klip dosyaları taranıyor")
 
-        # 2) TTS sesi hazırla
+        # 2) TTS sesi hazırla (+ kinetik .ass altyazı)
         audio_path: Path | None = None
+        ass_path: Path | None = None
         if script:
             await _set_progress(video_id, 25, "TTS seslendirmesi hazırlanıyor")
-            audio_path = await _synthesize_tts(script_text or script.title)
+            audio_path, ass_path = await _synthesize_tts(script_text or script.title)
+            if not kinetic:
+                ass_path = None
 
         # 3) Klipleri topla
         clips = sorted(CLIPS_DIR.glob("*.mp4")) + sorted(CLIPS_DIR.glob("*.mov")) + sorted(CLIPS_DIR.glob("*.m4v")) + sorted(CLIPS_DIR.glob("*.webm"))
@@ -328,9 +367,21 @@ async def render_video(video_id: int) -> None:
 
         await _set_progress(video_id, 70, "Video kodlanıyor (libx264 / yuv420p / faststart)")
 
-        # 5) Sesle birleştir, son çıktı
+        # 5) SFX hazırla (opsiyonel)
+        sfx_paths: list[Path] = []
+        if sfx:
+            try:
+                from .sfx_service import ensure_sfx
+                for name in ("vine_boom", "switch_click", "whoosh", "slap_thud", "pop"):
+                    p = await ensure_sfx(name)
+                    if p:
+                        sfx_paths.append(p)
+            except Exception:
+                sfx_paths = []
+
+        # 6) Sesle birleştir, son çıktı (+ kinetik .ass + SFX amix)
         final_output = OUTPUT_DIR / f"{video_id}.mp4"
-        await _merge_with_audio(compiled, audio_path, final_output)
+        await _merge_with_audio(compiled, audio_path, final_output, ass_path=ass_path, sfx_paths=sfx_paths)
 
         await _set_progress(video_id, 90, "Ses birleştiriliyor (AAC)")
 
