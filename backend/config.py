@@ -75,6 +75,7 @@ class Settings:
 
     seed_on_start: bool = _bool(os.getenv("SEED_ON_START"), True)
     simulation_mode: bool = _bool(os.getenv("SIMULATION_MODE"), True)
+    purge_seed_on_start: bool = _bool(os.getenv("PURGE_SEED_ON_START"), False)
 
     # Harici servis anahtarları (boşsa simülasyon devreye girer)
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "").strip()
@@ -115,7 +116,7 @@ class Settings:
         return url
 
     @property
-    def is_sqlite(self) -> bool:
+    def is_sqlite(self) -> str:
         return self.resolved_database_url.startswith("sqlite")
 
 
