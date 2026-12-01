@@ -19,6 +19,7 @@ from typing import Any
 from .config import settings
 
 PUBLIC_PATHS = {"/api/health", "/api/auth/login"}
+PUBLIC_PREFIXES = ("/api/public/",)
 QUERY_TOKEN_PATHS = {"/api/events"}
 ISSUER = "roachlab"
 
@@ -175,7 +176,7 @@ class JWTAuthMiddleware:
         path = scope.get("path", "")
         method = scope.get("method", "GET")
 
-        if method == "OPTIONS" or not path.startswith("/api") or path in PUBLIC_PATHS:
+        if method == "OPTIONS" or not path.startswith("/api") or path in PUBLIC_PATHS or any(path.startswith(p) for p in PUBLIC_PREFIXES):
             return await self.app(scope, receive, send)
 
         token = _header_token(scope) or _query_token(scope, path)

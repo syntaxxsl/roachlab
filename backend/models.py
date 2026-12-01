@@ -291,3 +291,89 @@ class AuditLog(Base):
     entity_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     detail: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AssetVault(Base, TimestampMixin):
+    """Tekrar kullanılabilir sahne / B-roll / karakter döngüsü kasası."""
+
+    __tablename__ = "asset_vault"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), default="background")  # background|idle_loop|broll
+    file_url: Mapped[str] = mapped_column(String(400), default="")
+    thumbnail_url: Mapped[str] = mapped_column(String(400), default="")
+    tags_json: Mapped[list | dict] = mapped_column(JSON, default=list)
+    reuse_count: Mapped[int] = mapped_column(Integer, default=0)
+    saved_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CharacterRelationship(Base, TimestampMixin):
+    """Karakterler arası güven/düşmanlık ve sezon arkı."""
+
+    __tablename__ = "character_relationships"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    character_a_id: Mapped[int] = mapped_column(ForeignKey("character_bible.id", ondelete="CASCADE"), nullable=False)
+    character_b_id: Mapped[int] = mapped_column(ForeignKey("character_bible.id", ondelete="CASCADE"), nullable=False)
+    trust_score: Mapped[float] = mapped_column(Float, default=5.0)
+    hostility_score: Mapped[float] = mapped_column(Float, default=0.0)
+    last_event: Mapped[str] = mapped_column(Text, default="")
+    season_arc_suggestion: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class NewsItem(Base, TimestampMixin):
+    """Gündem/haber avcısı kayıtları."""
+
+    __tablename__ = "news_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    headline: Mapped[str] = mapped_column(String(300), nullable=False)
+    source: Mapped[str] = mapped_column(String(120), default="")
+    url: Mapped[str] = mapped_column(String(400), default="")
+    adapted_idea: Mapped[str] = mapped_column(Text, default="")
+    script_id: Mapped[int | None] = mapped_column(ForeignKey("scripts.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SeasonalEvent(Base, TimestampMixin):
+    """Dönemsel/takvim bazlı planlayıcı kayıtları."""
+
+    __tablename__ = "seasonal_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    event_date: Mapped[str] = mapped_column(String(40), default="")
+    concept: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="suggested")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Blooper(Base, TimestampMixin):
+    """AI blooper / çekim hatası havuzu."""
+
+    __tablename__ = "bloopers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int | None] = mapped_column(ForeignKey("videos.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    file_url: Mapped[str] = mapped_column(String(400), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MerchItem(Base, TimestampMixin):
+    """Viral replikten sticker/tişört taslağı."""
+
+    __tablename__ = "merch_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    script_id: Mapped[int | None] = mapped_column(ForeignKey("scripts.id", ondelete="SET NULL"), nullable=True)
+    video_id: Mapped[int | None] = mapped_column(ForeignKey("videos.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    kind: Mapped[str] = mapped_column(String(24), default="sticker")  # sticker|tshirt
+    image_url: Mapped[str] = mapped_column(String(400), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

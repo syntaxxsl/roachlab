@@ -26,16 +26,20 @@ from backend.database import SessionLocal, init_db  # noqa: E402
 from backend.routers import (  # noqa: E402
     analytics,
     art,
+    asset_vault,
     auth,
     channels,
     dashboard,
     events,
     guard,
+    public,
     radar,
+    relationships,
     schedule,
     scripts,
     settings as settings_router,
     universe,
+    v3,
     videos,
 )
 from backend.security import JWTAuthMiddleware  # noqa: E402
@@ -60,7 +64,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="RoachLab v2 (Pro Studio)",
+    title="RoachLab v3 (Ultimate Studio)",
     description="Böcek/mini-dünya komedi içerik fabrikası — FastAPI + React",
     version="2.0.0",
     lifespan=lifespan,
@@ -77,6 +81,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
 for module in (
     auth,
     guard,
@@ -91,6 +105,10 @@ for module in (
     settings_router,
     events,
     art,
+    public,
+    asset_vault,
+    relationships,
+    v3,
 ):
     app.include_router(module.router)
 
@@ -106,7 +124,7 @@ async def health():
     return {
         "ok": db_ok,
         "app": settings.app_name,
-        "version": "2.1.0",
+        "version": "3.0.0",
         "environment": settings.app_env,
         "database": "postgresql" if not settings.is_sqlite else "sqlite-wal",
         "simulation_mode": settings.simulation_mode,

@@ -258,3 +258,36 @@ class SeedResetRequest(BaseModel):
 
 class TelegramTestRequest(BaseModel):
     text: str = "RoachLab test bildirimi 🪳"
+
+
+# ---------------------------------------------------------------- asset vault
+class AssetVaultCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    kind: str = "background"
+    file_url: str = ""
+    thumbnail_url: str = ""
+    tags_json: list[Any] | dict[str, Any] = Field(default_factory=list)
+
+
+class AssetVaultUpdate(BaseModel):
+    name: str | None = None
+    kind: str | None = None
+    file_url: str | None = None
+    thumbnail_url: str | None = None
+    tags_json: list[Any] | dict[str, Any] | None = None
+
+
+# ---------------------------------------------------------------- karakter ilişkisi
+class RelationshipCreate(BaseModel):
+    character_a_id: int
+    character_b_id: int
+    trust_score: float = 5.0
+    hostility_score: float = 0.0
+    last_event: str = ""
+
+
+class RelationshipUpdate(BaseModel):
+    trust_score: float | None = None
+    hostility_score: float | None = None
+    last_event: str | None = None
+    season_arc_suggestion: str | None = None

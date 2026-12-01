@@ -9,6 +9,8 @@ import Schedule from './pages/Schedule'
 import Analytics from './pages/Analytics'
 import Settings from './pages/Settings'
 import Login from './pages/Login'
+import Mediakit from './pages/Mediakit'
+import Wiki from './pages/Wiki'
 import { AuthProvider, useAuth } from './lib/auth'
 
 function BootSplash() {
@@ -48,7 +50,11 @@ function Gate() {
 export default function App() {
   return (
     <AuthProvider>
-      <Gate />
+      <Routes>
+        <Route path="/mediakit" element={<Mediakit />} />
+        <Route path="/wiki" element={<Wiki />} />
+        <Route path="*" element={<Gate />} />
+      </Routes>
     </AuthProvider>
   )
 }
