@@ -42,7 +42,7 @@ from backend.routers import (  # noqa: E402
     v3,
     videos,
 )
-from backend.security import JWTAuthMiddleware  # noqa: E402
+from backend.security import JWTAuthMiddleware, RateLimitMiddleware  # noqa: E402
 from backend.services import guard_service, scheduler_service, seed_service  # noqa: E402
 from backend.services.event_bus import bus  # noqa: E402
 
@@ -73,7 +73,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Kimlik doğrulama en içte çalışır; CORS en dışta kalır (401 yanıtları da CORS başlığı taşır).
+# Hız sınırlaması en dışta (DoS koruması), ardından kimlik doğrulama, en dışta CORS.
+app.add_middleware(RateLimitMiddleware, max_requests=60, window_seconds=60)
 app.add_middleware(JWTAuthMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(

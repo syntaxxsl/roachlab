@@ -144,7 +144,12 @@ async def _run_ffmpeg(args: list[str]) -> None:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    _, stderr = await proc.communicate()
+    try:
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=90.0)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        raise RuntimeError("FFmpeg işlemi zaman aşımına uğradı (90 saniye).")
     if proc.returncode != 0:
         raise RuntimeError(
             f"FFmpeg hatası (çıkış kodu {proc.returncode}): {stderr.decode(errors='ignore')[:500]}"

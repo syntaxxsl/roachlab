@@ -160,6 +160,53 @@ def _query_token(scope: dict[str, Any], path: str) -> str | None:
     return None
 
 
+class RateLimitMiddleware:
+    """Basit IP-bazlı hız sınırlaması: her IP için dakikada max_requests istek.
+
+    Path prefix'e göre gruplanır (ör. /api/videos:* tek bir kovalıkta sayılır).
+    """
+
+    def __init__(self, app, max_requests: int = 60, window_seconds: int = 60) -> None:
+        self.app = app
+        self.max_requests = max_requests
+        self.window = window_seconds
+        self._hits: dict[str, list[float]] = {}
+
+    def _key(self, scope: dict[str, Any]) -> str:
+        client = scope.get("client")
+        ip = client[0] if client else "unknown"
+        path = scope.get("path", "")
+        parts = path.strip("/").split("/")
+        prefix = parts[1] if len(parts) > 1 else "root"
+        return f"{ip}:{prefix}"
+
+    def _recent(self, key: str, now: float) -> list[float]:
+        hits = [t for t in self._hits.get(key, []) if now - t < self.window]
+        self._hits[key] = hits
+        return hits
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+
+        key = self._key(scope)
+        now = time.time()
+        if len(self._recent(key, now)) >= self.max_requests:
+            body = json.dumps({"detail": "Çok fazla istek. Lütfen daha sonra tekrar deneyin."}, ensure_ascii=False).encode("utf-8")
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 429,
+                    "headers": [(b"content-type", b"application/json; charset=utf-8")],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        self._hits.setdefault(key, []).append(now)
+        return await self.app(scope, receive, send)
+
+
 class JWTAuthMiddleware:
     """Tüm `/api/*` isteklerini JWT ile koruyan saf ASGI katmanı.
 

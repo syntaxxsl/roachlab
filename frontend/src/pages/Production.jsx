@@ -97,15 +97,39 @@ function ClipUploadTab({ mutation }) {
 
 function PromptsTab({ mutation }) {
   const [prompts, setPrompts] = useState([]);
+  const [videoId, setVideoId] = useState('');
+
+  const copyPrompt = (text) => {
+    navigator.clipboard.writeText(text);
+  };
+
+  const copyLink = (text) => {
+    navigator.clipboard.writeText(text);
+  };
+
   const fetchPrompts = async () => {
-    const data = await mutation.mutate({ path: '/api/v3/prompts', body: { channelId }, successMessage: 'Yükleniyor...' });
+    if (!videoId) {
+      alert('Önce bir Video ID girin.');
+      return;
+    }
+    const data = await mutation.mutate({ path: `/api/videos/${videoId}/prompts`, successMessage: 'Yükleniyor...' });
     setPrompts(data?.data?.prompts || []);
   };
+
   return (
     <div className="p-4 space-y-2">
-      <Button icon={Copy} onClick={fetchPrompts} className="mb-2">Prompts Al</Button>
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          className="input text-xs flex-1"
+          value={videoId}
+          onChange={(e) => setVideoId(e.target.value)}
+          placeholder="Video ID"
+        />
+        <Button icon={Copy} onClick={fetchPrompts} className="mb-2">Prompts Al</Button>
+      </div>
       {prompts.length === 0 ? (
-        <EmptyState title="Prompts yok" description="Bir video seçin ve üretimi başlatın." />
+        <EmptyState title="Prompts yok" description="Bir video ID girin ve 'Prompts Al' düğmesine tıklayın." />
       ) : (
         <div className="space-y-1">
           {prompts.map((p, i) => (
