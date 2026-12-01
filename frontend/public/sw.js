@@ -1,6 +1,6 @@
 /* RoachLab v2 — minimal PWA servis çalışanı.
    API istekleri ve canlı olay akışı asla önbelleğe alınmaz (güvenlik + tazelik). */
-const CACHE_NAME = 'roachlab-shell-v1'
+const CACHE_NAME = 'roachlab-shell-v2'
 const PRECACHE = ['/', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png']
 
 self.addEventListener('install', (event) => {

@@ -39,4 +39,3 @@ export default function Mediakit() {
     </div>
   )
 }
-PY
