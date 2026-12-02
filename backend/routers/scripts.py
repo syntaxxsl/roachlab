@@ -338,7 +338,8 @@ async def produce(
             schedule_item = existing
         else:
             channel = await db.get(Channel, script.channel_id) if script.channel_id else None
-            slot = studio_service.next_slot_dates(1, 1, channel.daily_limit if channel else 6)[0]
+            daily_limit = channel.daily_limit if channel else 6
+            slot = studio_service.next_slot_dates(1, 1, daily_limit)[0]
             schedule_item = await studio_service.schedule_video(
                 db,
                 video,

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Archive, AudioLines, BarChart3, Clapperboard, Copy, DollarSign, FileText, Film, Gauge, Layers,
   Mic, Music, Scissors, ShieldCheck, Share, Sparkles, Timer, Upload, Wand2, Zap,
@@ -9,6 +9,7 @@ import {
   Badge, Button, EmptyState, Field, Modal, PageSkeleton, Panel, SectionHeader, Tabs, cn,
 } from '../components/ui'
 import { fmtMoney } from '../lib/format'
+import VideoPreview from '../components/VideoPreview'
 
 const TABS = [
   { value: 'assets', label: 'Asset Vault', icon: Archive },
@@ -158,6 +159,19 @@ export default function Production() {
   const { channelId, channel, isLoading, isError, error } = useChannel()
   const mutation = useApiMutation()
   const [tab, setTab] = useState('assets')
+  const [latestVideoId, setLatestVideoId] = useState<number | null>(null)
+  const { data: videos, isLoading: videosLoading } = useApi(
+    channelId ? `/api/videos?channel_id=${channelId}` : null,
+    { enabled: !!channelId }
+  )
+
+  useEffect(() => {
+    if (videos && videos.length > 0) {
+      setLatestVideoId(videos[0].id)
+    } else {
+      setLatestVideoId(null)
+    }
+  }, [videos])
 
   if (isLoading) return <PageSkeleton />
 
@@ -194,6 +208,10 @@ export default function Production() {
           <p className="mt-1 text-xs text-zinc-500">{channel.name} · Faz 2 üretim & stüdyo modülleri</p>
         </div>
       </div>
+
+      {latestVideoId && (
+        <VideoPreview videoId={latestVideoId} className="max-w-[360px] mx-auto" />
+      )}
 
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
