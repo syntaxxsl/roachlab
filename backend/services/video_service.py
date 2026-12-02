@@ -458,7 +458,7 @@ async def build_compilation(channel_id: int | None, series_id: int | None, video
             ).scalars().all()
             filtered = [v for v in videos if v.script_id in scripts] or videos
             videos = filtered
-        total = round(sum(v.duration_sec for v in videos), 1)
+        total = round(sum(float(v.duration_sec or 0.0) for v in videos), 1)
         channel = videos[0].channel_id if videos else channel_id
         compilation = Video(
             script_id=None,
@@ -469,7 +469,7 @@ async def build_compilation(channel_id: int | None, series_id: int | None, video
             production_status="rendering",
             render_progress_pct=5,
             provider_used="ffmpeg-compiler",
-            estimated_cost_usd=round(sum(v.estimated_cost_usd for v in videos) * 0.4, 4),
+            estimated_cost_usd=round(sum(float(v.estimated_cost_usd or 0.0) for v in videos) * 0.4, 4),
         )
         db.add(compilation)
         await db.flush()
@@ -490,27 +490,36 @@ async def build_compilation(channel_id: int | None, series_id: int | None, video
             if p.exists():
                 clip_paths.append(p)
     output_path = OUTPUT_DIR / f"comp_{comp_id}.mp4"
-    if clip_paths:
-        await _compile_clips(clip_paths, output_path)
-    else:
-        # Hiç dosya yoksa placeholder
-        await _run_ffmpeg(
-            [
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=c=black:s=1080x1920:d=60",
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                "-an",
-                str(output_path),
-            ]
-        )
+    try:
+        if clip_paths:
+            await _compile_clips(clip_paths, output_path)
+        else:
+            # Hiç dosya yoksa placeholder
+            await _run_ffmpeg(
+                [
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=black:s=1080x1920:d=60",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                    "-an",
+                    str(output_path),
+                ]
+            )
+    except RuntimeError as exc:
+        async with SessionLocal() as db:
+            video = await db.get(Video, comp_id)
+            if video:
+                video.production_status = "failed"
+                await db.commit()
+        await bus.publish("compilation.failed", {"video_id": comp_id, "error": str(exc)})
+        raise
 
     for pct in (25, 52, 78, 100):
         await asyncio.sleep(0.2)
