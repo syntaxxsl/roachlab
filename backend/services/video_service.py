@@ -391,24 +391,25 @@ async def render_video(video_id: int, kinetic: bool = True, sfx: bool = True) ->
         await _set_progress(video_id, 90, "Ses birleştiriliyor (AAC)")
 
         # 6) Süreyi ölç ve DB'ye kaydet
-        probe_proc = await asyncio.create_subprocess_exec(
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            str(final_output),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        probe_out, _ = await probe_proc.communicate()
         duration_sec = 14.0
         try:
+            ffprobe = shutil.which("ffprobe") or "ffprobe"
+            probe_proc = await asyncio.create_subprocess_exec(
+                ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(final_output),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            probe_out, _ = await probe_proc.communicate()
             duration_sec = float(probe_out.decode().strip())
-        except (ValueError, AttributeError):
-            pass
+        except (FileNotFoundError, ValueError, AttributeError, OSError):
+            duration_sec = 14.0
 
         async with SessionLocal() as db:
             video = await db.get(Video, video_id)
@@ -529,10 +530,11 @@ async def build_compilation(channel_id: int | None, series_id: int | None, video
         return video
 
 
-def estimate_cost(duration_sec: float, provider: str | None = None) -> float:
-    provider = provider or settings.video_provider or "ffmpeg"
+def estimate_cost(duration_sec: float | None, provider: str | None = None) -> float:
+    provider = provider or settings.video_provider or "simulated"
     base = {"ffmpeg": 0.005, "runway": 0.06, "veo": 0.09, "kling": 0.05}.get(provider, 0.03)
-    return round(base + float(duration_sec) * 0.0042, 4)
+    dur = float(duration_sec or 0.0)
+    return round(base + dur * 0.0042, 4)
 
 
 async def get_video_prompts(video_id: int) -> list[str]:
