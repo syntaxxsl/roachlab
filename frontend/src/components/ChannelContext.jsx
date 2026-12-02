@@ -4,7 +4,7 @@ import { useChannels } from '../lib/api'
 const ChannelContext = createContext(null)
 
 export function ChannelProvider({ children }) {
-  const { data: channels = [], isLoading } = useChannels()
+  const { data: channels = [], isLoading, isError, error } = useChannels()
   const [selectedId, setSelectedId] = useState(() => {
     const stored = Number(localStorage.getItem('roachlab.channel'))
     return Number.isFinite(stored) && stored > 0 ? stored : null
@@ -21,8 +21,16 @@ export function ChannelProvider({ children }) {
 
   const value = useMemo(() => {
     const channel = channels.find((c) => c.id === selectedId) || channels[0] || null
-    return { channels, isLoading, channel, channelId: channel?.id ?? null, setChannelId: setSelectedId }
-  }, [channels, selectedId, isLoading])
+    return {
+      channels,
+      isLoading,
+      isError,
+      error,
+      channel,
+      channelId: channel?.id ?? null,
+      setChannelId: setSelectedId,
+    }
+  }, [channels, selectedId, isLoading, isError, error])
 
   return <ChannelContext.Provider value={value}>{children}</ChannelContext.Provider>
 }

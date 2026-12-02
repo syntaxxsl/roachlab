@@ -155,11 +155,33 @@ function PromptsTab({ mutation }) {
 }
 
 export default function Production() {
-  const { channelId, channel } = useChannel()
+  const { channelId, channel, isLoading, isError, error } = useChannel()
   const mutation = useApiMutation()
   const [tab, setTab] = useState('assets')
 
-  if (!channel) return <PageSkeleton />
+  if (isLoading) return <PageSkeleton />
+
+  if (isError || !channel) {
+    return (
+      <div className="p-6 text-center">
+        <EmptyState
+          title={isError ? 'Kanallar yüklenemedi' : 'Kanal bulunamadı'}
+          description={
+            isError
+              ? (error?.message || 'API isteği başarısız oldu. Lütfen tekrar giriş yapın.')
+              : 'Henüz hiç kanal tanımlanmamış. Ayarlar sayfasından bir kanal ekleyin.'
+          }
+          action={
+            isError ? (
+              <Button onClick={() => window.location.reload()} variant="destructive">
+                Tekrar Dene
+              </Button>
+            ) : undefined
+          }
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-4">
