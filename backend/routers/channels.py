@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..models import Channel
 from ..schemas import ChannelCreate, ChannelUpdate
-from ..security import get_current_user
 from ..services.audit import log_action
 from ..services.event_bus import bus
 from .common import row, rows
@@ -17,10 +16,7 @@ router = APIRouter(prefix="/api/channels", tags=["channels"])
 
 
 @router.get("")
-async def list_channels(
-    db: AsyncSession = Depends(get_db),
-    _user: dict = Depends(get_current_user),
-):
+async def list_channels(db: AsyncSession = Depends(get_db)):
     channels = (await db.execute(select(Channel).order_by(Channel.id))).scalars().all()
     return rows(list(channels))
 
