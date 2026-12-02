@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
@@ -64,11 +66,36 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 async def init_db() -> None:
     from . import models  # noqa: F401 — tabloları kaydet
 
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        print("DATABASE: tablolar oluşturuldu/kontrol edildi", flush=True)
+    except Exception as e:
+        print(f"DATABASE: tablo oluşturma hatası (devam ediliyor): {type(e).__name__}: {e}", flush=True)
+
     if settings.is_sqlite:
-        async with engine.connect() as conn:
-            await conn.execute(text("PRAGMA journal_mode=WAL"))
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("PRAGMA journal_mode=WAL"))
+        except Exception as e:
+            print(f"DATABASE: WAL pragma hatası (devam ediliyor): {type(e).__name__}: {e}", flush=True)
+
+    # Alembic migration otomatik çalıştır (varsa)
+    try:
+        from alembic import command
+        from alembic.config import Config
+        import os as _os
+
+        alembic_cfg_path = ROOT_DIR / "backend" / "migrations" / "alembic.ini"
+        if alembic_cfg_path.exists():
+            alembic_cfg = Config(str(alembic_cfg_path))
+            alembic_cfg.set_main_option("script_location", str(ROOT_DIR / "backend" / "migrations"))
+            command.upgrade(alembic_cfg, "head")
+            print("DATABASE: Alembic migration tamamlandı", flush=True)
+        else:
+            print("DATABASE: alembic.ini bulunamadı, migration atlandı", flush=True)
+    except Exception as e:
+        print(f"DATABASE: Alembic migration hatası (devam ediliyor): {type(e).__name__}: {e}", flush=True)
 
 
 async def drop_all() -> None:

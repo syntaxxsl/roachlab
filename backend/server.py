@@ -49,35 +49,63 @@ from backend.services.event_bus import bus  # noqa: E402
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    print("LIFESPAN: starting", flush=True)
+
+    # 1) Veritabanı tabloları + migration (zaten içi try-except'li)
     try:
-        print("LIFESPAN: starting", flush=True)
         await init_db()
         print("LIFESPAN: db init OK", flush=True)
+    except Exception as e:
+        print(f"LIFESPAN: db init hatası (devam): {type(e).__name__}: {e}", flush=True)
+
+    # 2) Kill-switch / guard varsayılanları
+    try:
         async with SessionLocal() as db:
             await guard_service.ensure_defaults(db)
         print("LIFESPAN: guard OK", flush=True)
-        if settings.purge_seed_on_start:
+    except Exception as e:
+        print(f"LIFESPAN: guard hatası (devam): {type(e).__name__}: {e}", flush=True)
+
+    # 3) Seed verileri (isteğe bağlı)
+    if settings.purge_seed_on_start:
+        try:
             async with SessionLocal() as db:
                 await seed_service.purge_simulation_data(db)
-        if settings.seed_on_start:
+            print("LIFESPAN: purge OK", flush=True)
+        except Exception as e:
+            print(f"LIFESPAN: purge hatası (devam): {type(e).__name__}: {e}", flush=True)
+
+    if settings.seed_on_start:
+        try:
             async with SessionLocal() as db:
                 result = await seed_service.seed_all(db, force=False)
                 if "skipped" not in result:
                     await bus.publish("seed.completed", {"mode": "startup", "result": result})
-        print("LIFESPAN: seed OK", flush=True)
+            print("LIFESPAN: seed OK", flush=True)
+        except Exception as e:
+            print(f"LIFESPAN: seed hatası (devam): {type(e).__name__}: {e}", flush=True)
+
+    # 4) Zamanlayıcı
+    try:
         scheduler_service.start_scheduler()
         print("LIFESPAN: scheduler OK", flush=True)
+    except Exception as e:
+        print(f"LIFESPAN: scheduler hatası (devam): {type(e).__name__}: {e}", flush=True)
+
+    # 5) Ready eventi
+    try:
         await bus.publish("server.ready", {"port": settings.port})
         print("LIFESPAN: ready", flush=True)
-        yield
     except Exception as e:
-        print(f"LIFESPAN ERROR: {type(e).__name__}: {e}", flush=True)
-        raise
-    finally:
-        try:
-            scheduler_service.shutdown_scheduler()
-        except Exception:
-            pass
+        print(f"LIFESPAN: ready eventi hatası (devam): {type(e).__name__}: {e}", flush=True)
+
+    yield
+
+    # Kapanış
+    try:
+        scheduler_service.shutdown_scheduler()
+    except Exception:
+        pass
 
 
 app = FastAPI(

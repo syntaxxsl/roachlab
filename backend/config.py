@@ -138,7 +138,9 @@ settings = get_settings()
 if settings.app_env == "production":
     _missing = settings.require_production_secrets()
     if _missing:
-        raise RuntimeError(
-            f"Eksik zorunlu ortam değişkenleri (production): {', '.join(_missing)}. "
-            "Render panelinde tanımlayıp yeniden dağıtın."
+        print(
+            f"UYARI: Eksik production ortam değişkenleri: {', '.join(_missing)}. "
+            "Uygulama sınırlı modda başlayacak (giriş/LLM devre dışı). "
+            "Render panelinde tanımlayıp yeniden dağıtın.",
+            flush=True,
         )
